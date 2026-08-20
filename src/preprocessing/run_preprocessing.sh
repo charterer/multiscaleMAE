@@ -1,25 +1,41 @@
-#!/bin/bash
-#SBATCH -t 0-12:00:00
-#SBATCH -p gpu4_long,gpu8_long,gpu4_medium,gpu8_medium,gpu4_short,gpu8_short
-#SBATCH -N 1
-#SBATCH --mem=50G
-#SBATCH --tasks-per-node=1
+#!/usr/bin/env bash
+# Portable preprocessing template. Required variables: INPUT_TIFF_DIR and
+# OUTPUT_DIR. SCME additionally requires CELL_ANNOTATION_DIR.
+
+#SBATCH --time=0-12:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=10
-#SBATCH --gres=gpu:1
-#SBATCH --job-name=preprocessing_MAE
-#SBATCH --output=/gpfs/scratch/ss14424/logs/preprocess_%j.log
+#SBATCH --mem=50G
+#SBATCH --job-name=multiscale_mae_preprocess
+#SBATCH --output=%x_%j.log
 
-# Modes: FULL or SUBSAMPLE (for SCME)
-# Pipeline: SCME or LTME (this example uses SCME)
+set -euo pipefail
 
-# Estimated runtime: 1 - 2 hours
+: "${INPUT_TIFF_DIR:?Set INPUT_TIFF_DIR to the multiplex TIFF directory}"
+: "${OUTPUT_DIR:?Set OUTPUT_DIR to the preprocessed output directory}"
 
-source activate /gpfs/data/tsirigoslab/home/ss14424/.conda/envs/canvasenv
+PIPELINE="${PIPELINE:-LTME}"
+if [[ "${PIPELINE}" == "LTME" ]]; then
+  TILE_SIZE="${TILE_SIZE:-64}"
+else
+  TILE_SIZE="${TILE_SIZE:-16}"
+  : "${CELL_ANNOTATION_DIR:?SCME requires CELL_ANNOTATION_DIR}"
+fi
+MODE="${MODE:-full}"
 
-python /gpfs/scratch/ss14424/singlecell/src/preprocessing/preprocess.py \
-  /gpfs/scratch/ss14424/Brain/channels_37/tif \
-  /gpfs/scratch/ss14424/Brain/data/celltype \
-  /gpfs/scratch/ss14424/Brain/channels_37/cells_blankout/img_output_16_subsample \
-  16 \
-  subsample \
-  SCME
+mkdir -p "${OUTPUT_DIR}"
+export PYTHONPATH="$(pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
+
+command=(
+  python -m preprocessing.preprocess
+  --input-dir "${INPUT_TIFF_DIR}"
+  --output-dir "${OUTPUT_DIR}"
+  --tile-size "${TILE_SIZE}"
+  --mode "${MODE}"
+  --pipeline "${PIPELINE}"
+)
+if [[ "${PIPELINE}" == "SCME" ]]; then
+  command+=(--cell-annotation-dir "${CELL_ANNOTATION_DIR}")
+fi
+"${command[@]}"

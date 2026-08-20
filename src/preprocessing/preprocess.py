@@ -1,64 +1,82 @@
-#!/usr/bin/env python
-"""
-Usage:
-  python preprocess.py <root_path> <mat_path> <output_path> <tile_size> <mode> <pipeline>
+#!/usr/bin/env python3
+"""Convert multiplex TIFFs to Zarr and generate LTME or SCME tile positions."""
 
-Parameters:
-  root_path  : Directory containing .tif files.
-  mat_path   : Directory containing .mat files (only used for SCME).
-  output_path: Directory where outputs will be saved.
-  tile_size  : Tile size (integer).
-  mode       : 'full' or 'subsample' (used for SCME).
-  pipeline   : 'SCME' or 'LTME'.
-"""
+from __future__ import annotations
 
-import sys
-import os
+import argparse
+from pathlib import Path
+
 from scipy.io import loadmat
 import tifffile as tf
 
-# Import the relevant functions from our modules
-from io import scme_qptiff_to_zarr, ltme_qptiff_to_zarr
-from tile import scme_gen_tiles, ltme_gen_tiles
+from preprocessing.io import ltme_qptiff_to_zarr, scme_qptiff_to_zarr
+from preprocessing.tile import ltme_gen_tiles, scme_gen_tiles
 
-def main():
-    if len(sys.argv) < 7:
-        print("Usage: python preprocess.py <root_path> <mat_path> <output_path> <tile_size> <mode> <pipeline>")
-        sys.exit(1)
-    
-    root_path = sys.argv[1]
-    mat_path = sys.argv[2]    # Only used for SCME
-    output_path = sys.argv[3]
-    tile_size = int(sys.argv[4])
-    mode = sys.argv[5]        # 'full' or 'subsample' (SCME only)
-    pipeline = sys.argv[6].upper()  # Either 'SCME' or 'LTME'
-    
-    for file in os.listdir(root_path):
-        if file.endswith('.tif'):
-            input_file = os.path.join(root_path, file)
-            print(f"Processing {file} using {pipeline} pipeline...")
-            
-            if pipeline == "SCME":
-                # Build output paths and load corresponding MAT file.
-                output_file_base = file.replace('.tif', '')
-                output_file_path = os.path.join(output_path, output_file_base)
-                mat_file = os.path.join(mat_path, output_file_base + ".mat")
-                mat_data = loadmat(mat_file)
-                # Create Zarr array using the SCME function.
-                zarr_array = scme_qptiff_to_zarr(input_file, output_path, mat_data)
-                # Read image for composite creation.
-                image = tf.imread(input_file)
-                scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, file.replace('.tif', '.png'), mode)
-            
-            elif pipeline == "LTME":
-                zarr_array = ltme_qptiff_to_zarr(input_file, output_path)
-                ltme_gen_tiles(zarr_array, tile_size, None)
-            
-            else:
-                print(f"Invalid pipeline specified: {pipeline}. Must be SCME or LTME.")
-                sys.exit(1)
-            
-            print(f"Finished processing {file}")
 
-if __name__ == '__main__':
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--tile-size", type=int, required=True)
+    parser.add_argument("--pipeline", choices=("LTME", "SCME"), required=True)
+    parser.add_argument(
+        "--cell-annotation-dir",
+        type=Path,
+        help="Directory of per-image MATLAB annotations; required for SCME.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("full", "subsample"),
+        default="full",
+        help="SCME sampling mode; ignored for LTME.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    if not args.input_dir.is_dir():
+        raise FileNotFoundError(args.input_dir)
+    if args.pipeline == "SCME" and not (
+        args.cell_annotation_dir and args.cell_annotation_dir.is_dir()
+    ):
+        raise ValueError("SCME requires a valid --cell-annotation-dir")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    inputs = sorted(
+        path for path in args.input_dir.iterdir()
+        if path.suffix.lower() in {".tif", ".tiff"}
+    )
+    if not inputs:
+        raise FileNotFoundError(f"No TIFF files found in {args.input_dir}")
+
+    for input_file in inputs:
+        image_id = input_file.stem
+        image_output = args.output_dir / image_id
+        print(f"Processing {input_file.name} with the {args.pipeline} pipeline")
+        if args.pipeline == "SCME":
+            annotation = args.cell_annotation_dir / f"{image_id}.mat"
+            if not annotation.is_file():
+                raise FileNotFoundError(annotation)
+            mat_data = loadmat(annotation)
+            zarr_array = scme_qptiff_to_zarr(
+                input_file, args.output_dir, mat_data
+            )
+            image = tf.imread(input_file)
+            scme_gen_tiles(
+                image,
+                zarr_array,
+                mat_data,
+                args.tile_size,
+                image_output,
+                f"{image_id}.png",
+                args.mode,
+            )
+        else:
+            zarr_array = ltme_qptiff_to_zarr(input_file, args.output_dir)
+            ltme_gen_tiles(zarr_array, args.tile_size, image_output)
+        print(f"Finished {input_file.name}")
+
+
+if __name__ == "__main__":
     main()

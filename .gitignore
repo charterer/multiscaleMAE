@@ -1,0 +1,25 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Local environments and editor settings
+.env
+.venv/
+env/
+.idea/
+.vscode/
+
+# Model and analysis outputs
+checkpoints/
+outputs/
+logs/
+wandb/
+*.log
+slurm-*.out
+*.pth
+*.pt
+*.dat

@@ -1,31 +1,25 @@
-import os
-import zarr
+#!/usr/bin/env python3
+"""Report shapes and dtypes for NumPy arrays in an embedding directory."""
 
-# Define the base path where your folders with `.zarr` files are located
-base_path = '/gpfs/scratch/ss14424/Brain/cells/img_output_10/'
+from __future__ import annotations
 
-# Define the expected shape
-expected_shape = (17, 224, 224)
+import argparse
+from pathlib import Path
 
-# Iterate over each folder in the base path
-for folder in os.listdir(base_path):
-    folder_path = os.path.join(base_path, folder)
-    if os.path.isdir(folder_path):
-        # Find all `.zarr` files in this folder
-        zarr_files = [file for file in os.listdir(folder_path) if file.endswith('.zarr')]
-        # Check each `.zarr` file in this folder
-        for zarr_file in zarr_files:
-            zarr_file_path = os.path.join(folder_path, zarr_file)
-            try:
-                # Load the Zarr array
-                zarr_array = zarr.open(zarr_file_path, mode='r')
-                # Check the shape
-                if zarr_array.shape != expected_shape:
-                    print(f"Mismatch in file {zarr_file_path}: expected {expected_shape}, found {zarr_array.shape}")
-                else:
-                    print(f"File {zarr_file_path} has the correct shape.")
-                print(f"Successfully loaded Zarr file: {zarr_file_path}")
-            except Exception as e:
-                print(f"Error checking file {zarr_file_path}: {str(e)}")
-        # Print message indicating the completion of processing for this folder
-        print(f"Finished checking all Zarr files in folder {folder}.")
+import numpy as np
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args()
+    files = sorted(args.path.glob("*.npy"))
+    if not files:
+        raise FileNotFoundError(f"No .npy files in {args.path}")
+    for path in files:
+        array = np.load(path, mmap_mode="r", allow_pickle=False)
+        print(f"{path.name}\tshape={array.shape}\tdtype={array.dtype}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#SBATCH --time=00:20:00
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --job-name=multiscale_mae_smoke
+#SBATCH --output=%x_%j.log
+
+set -euo pipefail
+REPOSITORY_ROOT="${REPOSITORY_ROOT:-$(pwd)}"
+PYTHON="${PYTHON:-python}"
+export PYTHONPATH="${REPOSITORY_ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
+
+"${PYTHON}" "${REPOSITORY_ROOT}/tests/smoke_test.py"
+"${PYTHON}" "${REPOSITORY_ROOT}/tests/external_signature_smoke_test.py"
+"${PYTHON}" -m model.main_pretrain --help >/dev/null
+"${PYTHON}" -m model.main_infer --help >/dev/null
+"${PYTHON}" -m inference.canvas_base --help >/dev/null

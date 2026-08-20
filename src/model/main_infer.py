@@ -27,14 +27,14 @@ import timm
 assert timm.__version__ == "0.3.2"  # version check
 import timm.optim.optim_factory as optim_factory
 
-import util.misc as misc
-from util.misc import NativeScalerWithGradNormCount as NativeScaler
+import model.util.misc as misc
+from model.util.misc import NativeScalerWithGradNormCount as NativeScaler
 
-import models_mae
+from model import models_mae
 
 
 def get_args_parser():
-    parser = argparse.ArgumentParser('MAE inference', add_help=False)
+    parser = argparse.ArgumentParser('MAE inference')
     # Model parameters
     parser.add_argument('--chkpt_dir', default='', type=str, metavar='CHKPT',
                         help='Checkpoint path')
@@ -42,6 +42,10 @@ def get_args_parser():
     # Dataset parameters
     parser.add_argument('--data_path', default='', type=str,
                         help='dataset path')
+    parser.add_argument('--pipeline', default='SCME', choices=['SCME', 'LTME'],
+                        help='tile scale to reconstruct')
+    parser.add_argument('--channel_names_path', default=None, type=str)
+    parser.add_argument('--channel_map_path', default=None, type=str)
     parser.add_argument('--tile_size', default=10, type=int,
                         help='Sample tile size.')
     parser.add_argument('--input_size', default=224, type=int,
@@ -157,9 +161,19 @@ def main(args):
         transforms.Resize(args.input_size, interpolation = 2),
         ])
 
-    from model.data.imc_dataset_scme import CANVASDataset, SlidesDataset
+    if args.pipeline == 'SCME':
+        from model.data.imc_dataset_scme import CANVASDataset, SlidesDataset
+    else:
+        from model.data.imc_dataset_ltme import CANVASDataset, SlidesDataset
     tile_size = args.tile_size
-    dataset_train = SlidesDataset(args.data_path, tile_size = tile_size, transform = transform_codex, dataset_class = CANVASDataset)
+    dataset_train = SlidesDataset(
+        args.data_path,
+        tile_size=tile_size,
+        transform=transform_codex,
+        dataset_class=CANVASDataset,
+        channel_names_path=args.channel_names_path,
+        channel_map_path=args.channel_map_path,
+    )
     
     data_loader_train = torch.utils.data.DataLoader(
         dataset_train,
@@ -172,7 +186,13 @@ def main(args):
     # Load model
     num_channels = len(dataset_train.common_channel_names)
     print(f'Number of channels: {num_channels}')
-    dapi_index = dataset_train.common_channel_names.index("DNA1")
+    nuclear_markers = [
+        marker for marker in ("DNA1", "DAPI")
+        if marker in dataset_train.common_channel_names
+    ]
+    if not nuclear_markers:
+        raise ValueError("Expected DNA1 or DAPI among the model channels")
+    dapi_index = dataset_train.common_channel_names.index(nuclear_markers[0])
     model = prepare_model(args.chkpt_dir, args.norm_pix_loss, num_channels, 'mae_vit_large_patch16')                    
     
     nb_sample = 0
