@@ -37,7 +37,7 @@ from model.engine_pretrain import train_one_epoch
 
 
 def get_args_parser():
-    parser = argparse.ArgumentParser('MAE pre-training', add_help=False)
+    parser = argparse.ArgumentParser('MAE pre-training')
     parser.add_argument('--batch_size', default=64, type=int,
                         help='Batch size per GPU (effective batch size is batch_size * accum_iter * # gpus)')
     parser.add_argument('--epochs', default=1400, type=int)
@@ -70,6 +70,10 @@ def get_args_parser():
     # Dataset parameters
     parser.add_argument('--data_path', default='', type=str,
                         help='dataset path')
+    parser.add_argument('--channel_names_path', default=None, type=str,
+                        help='text file containing one model channel per line')
+    parser.add_argument('--channel_map_path', default=None, type=str,
+                        help='CSV with marker and zero-based channel columns')
     parser.add_argument('--tile_size', default=16, type=int,
                         help='Sample tile size.')
     parser.add_argument('--output_dir', default='',
@@ -111,6 +115,12 @@ def channel_augment(image):
     return augmented_image
 
 
+def random_right_angle_rotation(image):
+    """Rotate by a multiple of 90 degrees without changing physical coverage."""
+    turns = int(torch.randint(0, 4, size=(1,)).item())
+    return torch.rot90(image, turns, dims=(-2, -1))
+
+
 def main(args):
     misc.init_distributed_mode(args)
     print('Job directory: {}'.format(os.path.dirname(os.path.realpath(__file__))))
@@ -126,25 +136,26 @@ def main(args):
     try:
         transform_codex = transforms.Compose([
             transforms.ToTensor(),
-            transforms.Resize(args.input_size, interpolation=2),
-            transforms.RandomRotation(degrees=180, interpolation=2, expand=True),
-            transforms.CenterCrop(args.input_size),
-            transforms.RandomResizedCrop(args.input_size, scale=(0.8, 1.0), ratio=(1, 1), interpolation=2),
+            transforms.Resize((args.input_size, args.input_size), interpolation=2),
+            transforms.Lambda(random_right_angle_rotation),
             transforms.RandomHorizontalFlip(),
+            transforms.RandomVerticalFlip(),
             channel_augment
         ])
 
         # Conditionally import dataset classes based on the chosen pipeline
         if args.pipeline.upper() == 'SCME':
-            from data.imc_dataset_scme import CANVASDataset, SlidesDataset
+            from model.data.imc_dataset_scme import CANVASDataset, SlidesDataset
         else:
-            from data.imc_dataset_ltme import CANVASDataset, SlidesDataset
+            from model.data.imc_dataset_ltme import CANVASDataset, SlidesDataset
 
         dataset_train = SlidesDataset(
             args.data_path,
             tile_size=args.tile_size,
             transform=transform_codex,
-            dataset_class=CANVASDataset
+            dataset_class=CANVASDataset,
+            channel_names_path=args.channel_names_path,
+            channel_map_path=args.channel_map_path,
         )
 
         sample_tile, _ = dataset_train[0]
@@ -222,6 +233,7 @@ def main(args):
             print("An error occurred during training:")
             print(e)
             print(traceback.format_exc())
+            raise
 
         total_time = time.time() - start_time
         total_time_str = str(datetime.timedelta(seconds=int(total_time)))
@@ -231,6 +243,7 @@ def main(args):
         print("An error occurred during setup:")
         print(e)
         print(traceback.format_exc())
+        raise
 
 
 if __name__ == '__main__':

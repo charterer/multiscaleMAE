@@ -1,26 +1,51 @@
-#!/bin/bash
-#SBATCH -t 3-00:00:00
-#SBATCH -p gpu4_long,gpu8_long,gpu4_medium,gpu8_medium
-#SBATCH -N 1
-#SBATCH --mem=200G
-#SBATCH --tasks-per-node=1
-#SBATCH --cpus-per-task=30
-#SBATCH --gres=gpu:8
-#SBATCH --job-name=train_37chan_20px_blankoutv2
-#SBATCH --output=/gpfs/scratch/ss14424/logs/train_37chan_20px_blankoutv2_%j.log
+#!/usr/bin/env bash
+# Portable multi-GPU training template. Submit with sbatch or run in an
+# allocated GPU session. Required variables: DATA_PATH and OUTPUT_DIR.
 
-#Estimated runtime: 3 - 7 days
-source activate /gpfs/data/tsirigoslab/home/ss14424/.conda/envs/canvasenv
+#SBATCH --time=3-00:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=24
+#SBATCH --gres=gpu:4
+#SBATCH --mem=160G
+#SBATCH --job-name=multiscale_mae_train
+#SBATCH --output=%x_%j.log
+
+set -euo pipefail
+
+: "${DATA_PATH:?Set DATA_PATH to the preprocessed tile directory}"
+: "${OUTPUT_DIR:?Set OUTPUT_DIR to the checkpoint directory}"
+
+PIPELINE="${PIPELINE:-LTME}"
+if [[ "${PIPELINE}" == "LTME" ]]; then
+  TILE_SIZE="${TILE_SIZE:-64}"
+else
+  TILE_SIZE="${TILE_SIZE:-16}"
+fi
+
+EPOCHS="${EPOCHS:-550}"
+BATCH_SIZE="${BATCH_SIZE:-32}"
+NPROC_PER_NODE="${NPROC_PER_NODE:-4}"
+NUM_WORKERS="${NUM_WORKERS:-8}"
+LOG_DIR="${LOG_DIR:-${OUTPUT_DIR}/tensorboard}"
+CHANNEL_NAMES_PATH="${CHANNEL_NAMES_PATH:-${DATA_PATH}/common_channels.txt}"
+CHANNEL_MAP_PATH="${CHANNEL_MAP_PATH:-${DATA_PATH}/channels.csv}"
+
+mkdir -p "${OUTPUT_DIR}" "${LOG_DIR}"
+export PYTHONPATH="$(pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
 
 torchrun \
-    --standalone \
-    --nnodes=1 \
-    --nproc_per_node=8 \
-    /gpfs/scratch/ss14424/singlecell/src/model/main_pretrain.py \
-        --epochs 1001 \
-        --batch_size 32 \
-        --tile_size 20 \
-        --output_dir "/gpfs/scratch/ss14424/Brain/channels_37/cells_blankout/model_output_20" \
-        --log_dir "/gpfs/scratch/ss14424/logs" \
-        --data_path "/gpfs/scratch/ss14424/Brain/channels_37/cells_blankout/img_output_20_train" \
-        --pipeline SCME
+  --standalone \
+  --nnodes=1 \
+  --nproc_per_node="${NPROC_PER_NODE}" \
+  -m model.main_pretrain \
+  --pipeline "${PIPELINE}" \
+  --epochs "${EPOCHS}" \
+  --batch_size "${BATCH_SIZE}" \
+  --tile_size "${TILE_SIZE}" \
+  --num_workers "${NUM_WORKERS}" \
+  --data_path "${DATA_PATH}" \
+  --output_dir "${OUTPUT_DIR}" \
+  --log_dir "${LOG_DIR}" \
+  --channel_names_path "${CHANNEL_NAMES_PATH}" \
+  --channel_map_path "${CHANNEL_MAP_PATH}"

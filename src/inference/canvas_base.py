@@ -27,15 +27,35 @@ def parse_args():
                         help="Path where outputs will be saved")
     parser.add_argument("--tile_size", type=int, required=True,
                         help="Tile size (e.g. 16 for SCME, 64 for LTME)")
+    parser.add_argument("--n_clusters", type=int,
+                        help="Number of K-means clusters; defaults to 50 for SCME and 40 for LTME")
+    parser.add_argument("--batch_size", type=int, default=64)
+    parser.add_argument("--num_workers", type=int, default=8)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--channel_names_path", type=str,
+                        help="Text file containing one model channel per line")
+    parser.add_argument("--channel_map_path", type=str,
+                        help="CSV with marker and zero-based channel columns")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-    canvas = Canvas(args.model_path, args.data_path, args.save_path, args.tile_size, pipeline=args.pipeline)
+    canvas = Canvas(
+        args.model_path,
+        args.data_path,
+        args.save_path,
+        args.tile_size,
+        device=args.device,
+        pipeline=args.pipeline,
+        channel_names_path=args.channel_names_path,
+        channel_map_path=args.channel_map_path,
+    )
     
     # Load dataset and display first batch for sanity-check
-    dataloader = canvas.load_dataset()
+    dataloader = canvas.load_dataset(
+        batch_size=args.batch_size, num_workers=args.num_workers
+    )
     first_batch = next(iter(dataloader))
     print("First Batch:", first_batch)
     
@@ -44,20 +64,29 @@ def main():
     canvas.get_tile_embedding(dataloader, model, save_full_emb=False)
     
     # Use different default number of clusters based on pipeline
-    if canvas.pipeline == "SCME":
-        canvas.clustering(n_clusters=50)
-    else:
-        canvas.clustering(n_clusters=40)
+    canvas.clustering(n_clusters=args.n_clusters)
     
 
 class Canvas:
-    def __init__(self, model_path: str, data_path: str, save_path: str, tile_size, device: str = "cuda:0", pipeline: str = "SCME"):
+    def __init__(
+        self,
+        model_path: str,
+        data_path: str,
+        save_path: str,
+        tile_size,
+        device: str = "cuda:0",
+        pipeline: str = "SCME",
+        channel_names_path: str | None = None,
+        channel_map_path: str | None = None,
+    ):
         self.model_path = model_path
         self.data_path = data_path
         self.save_path = save_path
         self.tile_size = tile_size
         self.device = device
         self.pipeline = pipeline.upper()
+        self.channel_names_path = channel_names_path
+        self.channel_map_path = channel_map_path
         os.makedirs(save_path, exist_ok=True)
         self.step_dict = self.get_step_dict()
 
@@ -81,7 +110,7 @@ class Canvas:
         model = models_mae.__dict__[model_name](norm_pix_loss=norm_pix_loss, in_chans=num_channels)
         model.to(self.device)
         print("Model initialized")
-        state_dict = torch.load(self.model_path)["model"]
+        state_dict = torch.load(self.model_path, map_location=self.device)["model"]
         model.load_state_dict(state_dict)
         print("State dicts loaded")
         model.eval()
@@ -103,7 +132,9 @@ class Canvas:
             self.data_path,
             tile_size=self.tile_size,
             transform=transform_codex,
-            dataset_class=CANVASDatasetWithLocation
+            dataset_class=CANVASDatasetWithLocation,
+            channel_names_path=self.channel_names_path,
+            channel_map_path=self.channel_map_path,
         )
         dataloader = torch.utils.data.DataLoader(
             dataset,
