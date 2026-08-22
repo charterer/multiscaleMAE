@@ -1,0 +1,14 @@
+{
+  "exposure": "standardized cross-panel fraction of CD20-localized cells within 16 um of CD8-positive cells",
+  "hazard_ratio": 0.6327211427584775,
+  "ci_low": 0.4179884490140602,
+  "ci_high": 0.957768200144993,
+  "p_two_sided": 0.0304674933910257,
+  "covariates": [
+    "age_per_5_years",
+    "sex_female",
+    "mgmt_methylated",
+    "total_CD20_candidate_burden",
+    "total_CD8_burden"
+  ]
+}
