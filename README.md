@@ -92,12 +92,11 @@ bash src/inference/canvas_base_run.sh
 
 ## Independent validation
 
-The `external_validation/` directory contains a compact, command-line workflow
-for the independent Mauldin et al. cohort. It documents the frozen
-Karimi-to-Mauldin spatial signature, the outcome-blind definition of the two
-CD20 states, the contextual Cox model, and the nearby-fraction sensitivity
-analysis. The included deidentified analysis table is sufficient to reproduce
-the reported survival estimates without access to the raw images.
+The `external_validation/` directory contains a compact command-line workflow
+for the independent Mauldin et al. cohort. It documents the outcome-independent
+CD20-state and CD8-proximity definitions and reproduces the cross-panel Cox
+model. The included deidentified table is sufficient to reproduce the reported
+survival estimate without access to the raw images.
 
 See [`external_validation/README.md`](external_validation/README.md) for exact
 commands and input schemas.
@@ -113,12 +112,12 @@ underlying the external validation survival analyses are included in
 
 ## Reproducibility notes
 
-- Random seeds and the source-derived 4.4601% primary spatial fraction are
-  recorded in the external-validation outputs.
-- CD20 measurements and survival outcomes are excluded from the transferred
-  spatial signature.
-- The primary Cox adjustment is age, sex, and MGMT; the Mauldin et al. clinical
-  adjustment and a fuller adjustment are reported as sensitivity analyses.
+- CD8, spatial location, clinical variables, and survival are not used to
+  select the CD20-localized detections or define their relative CD20 states.
+- The primary Cox model adjusts for age, sex, MGMT, total CD20-localized cell
+  burden, and total CD8 burden.
+- The two antibody panels are technical replication in the same patients; the
+  cross-panel consensus is not treated as a second independent cohort.
 - Analysis failures propagate as non-zero process exits so failed batch jobs do
   not appear successful.
 
