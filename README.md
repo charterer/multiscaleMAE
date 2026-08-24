@@ -113,9 +113,9 @@ underlying the external validation survival analyses are included in
 ## Reproducibility notes
 
 - CD8, spatial location, clinical variables, and survival are not used to
-  select the CD20-localized detections or define their relative CD20 states.
-- The primary Cox model adjusts for age, sex, MGMT, total CD20-localized cell
-  burden, and total CD8 burden.
+  select the CD20+ cells or define their relative CD20 states.
+- The primary Cox model adjusts for age, sex, MGMT, the overall fraction of
+  selected CD20+ cells, and the overall fraction of CD8+ cells.
 - The two antibody panels are technical replication in the same patients; the
   cross-panel consensus is not treated as a second independent cohort.
 - Analysis failures propagate as non-zero process exits so failed batch jobs do

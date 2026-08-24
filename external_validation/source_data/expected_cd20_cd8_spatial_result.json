@@ -1,5 +1,5 @@
 {
-  "exposure": "standardized cross-panel fraction of CD20-localized cells within 16 um of CD8-positive cells",
+  "exposure": "standardized cross-panel fraction of selected CD20+ cells within 16 um of CD8+ cells",
   "hazard_ratio": 0.6327211427584775,
   "ci_low": 0.4179884490140602,
   "ci_high": 0.957768200144993,
@@ -8,7 +8,7 @@
     "age_per_5_years",
     "sex_female",
     "mgmt_methylated",
-    "total_CD20_candidate_burden",
-    "total_CD8_burden"
+    "candidate_fraction_z_consensus_z",
+    "cd8_fraction_z_consensus_z"
   ]
 }
