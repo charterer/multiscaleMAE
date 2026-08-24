@@ -91,8 +91,8 @@ def main() -> None:
     coefficients.to_csv(args.output_dir / "cd20_cd8_spatial_cox_coefficients.csv", index=False)
     summary = {
         "exposure": (
-            "standardized cross-panel fraction of CD20-localized cells within "
-            "16 um of a CD8-positive cell"
+            "standardized cross-panel fraction of selected CD20+ cells within "
+            "16 um of a CD8+ cell"
         ),
         "covariates": COVARIATES,
         "input_sha256": sha256(args.input),
