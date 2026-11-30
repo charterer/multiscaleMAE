@@ -14,6 +14,7 @@ from functools import partial
 import torch
 import torch.nn as nn
 
+from model.timm_compat import timm  # Load the historical dependency bridge first.
 from timm.models.vision_transformer import PatchEmbed, Block
 
 from model.util.pos_embed import get_2d_sincos_pos_embed

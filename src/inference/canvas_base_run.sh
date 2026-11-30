@@ -12,6 +12,7 @@
 #SBATCH --output=%x_%j.log
 
 set -euo pipefail
+: "${NORMALIZATION_PATH:?Set NORMALIZATION_PATH to the training normalization JSON}"
 
 : "${MODEL_PATH:?Set MODEL_PATH to a trained checkpoint}"
 : "${DATA_PATH:?Set DATA_PATH to the preprocessed tile directory}"
@@ -44,4 +45,5 @@ python -m inference.canvas_base \
   --batch_size "${BATCH_SIZE}" \
   --num_workers "${NUM_WORKERS}" \
   --channel_names_path "${CHANNEL_NAMES_PATH}" \
+  --normalization_path "${NORMALIZATION_PATH}" \
   --channel_map_path "${CHANNEL_MAP_PATH}"

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import torch
 import torch.distributed as dist
-from torch._six import inf
+from math import inf
 
 
 class SmoothedValue(object):
@@ -304,6 +304,7 @@ def save_model(args, epoch, model, model_without_ddp, optimizer, loss_scaler):
                 'epoch': epoch,
                 'scaler': loss_scaler.state_dict(),
                 'args': args,
+                'normalization': getattr(args, 'normalization', None),
             }
 
             save_on_master(to_save, checkpoint_path)
@@ -318,7 +319,14 @@ def load_model(args, model_without_ddp, optimizer, loss_scaler):
             checkpoint = torch.hub.load_state_dict_from_url(
                 args.resume, map_location='cpu', check_hash=True)
         else:
-            checkpoint = torch.load(args.resume, map_location='cpu')
+            checkpoint = torch.load(args.resume, map_location='cpu', weights_only=False)
+        if checkpoint.get('normalization') is not None:
+            import numpy as np
+            from model.data.normalization import validate
+            old_mean, old_std = validate(checkpoint['normalization'], args.normalization['channels'])
+            new_mean, new_std = validate(args.normalization, args.normalization['channels'])
+            np.testing.assert_array_equal(old_mean, new_mean)
+            np.testing.assert_array_equal(old_std, new_std)
         model_without_ddp.load_state_dict(checkpoint['model'])
         print("Resume checkpoint %s" % args.resume)
         if 'optimizer' in checkpoint and 'epoch' in checkpoint and not (hasattr(args, 'eval') and args.eval):

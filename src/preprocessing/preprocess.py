@@ -30,6 +30,8 @@ def parse_args() -> argparse.Namespace:
         default="full",
         help="SCME sampling mode; ignored for LTME.",
     )
+    parser.add_argument("--boundary-index-base",type=int,choices=[0,1],default=1,help="Use 1 for MATLAB boundaries; 0 replays the archived coordinate offset")
+    parser.add_argument("--seed",type=int,default=0)
     return parser.parse_args()
 
 
@@ -71,6 +73,7 @@ def main() -> None:
                 image_output,
                 f"{image_id}.png",
                 args.mode,
+                boundary_index_base=args.boundary_index_base,seed=args.seed,
             )
         else:
             zarr_array = ltme_qptiff_to_zarr(input_file, args.output_dir)

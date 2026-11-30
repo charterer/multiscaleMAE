@@ -45,11 +45,18 @@ def load_channel_indices(path: str | Path, names: list[str]) -> list[int]:
     missing = required.difference(frame.columns)
     if missing:
         raise ValueError(f"{path} is missing columns: {sorted(missing)}")
-    mapping = dict(zip(frame["marker"].astype(str), frame["channel"].astype(int)))
+    if frame["marker"].isna().any() or frame["marker"].duplicated().any():
+        raise ValueError("Marker names must be present and unique")
+    values = pd.to_numeric(frame["channel"], errors="raise").to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values < 0).any() or (values != np.floor(values)).any():
+        raise ValueError("Channel indices must be finite non-negative integers")
+    mapping = dict(zip(frame["marker"].astype(str), values.astype(int)))
     absent = [name for name in names if name not in mapping]
     if absent:
         raise ValueError(f"Markers absent from {path}: {absent}")
     indices = [mapping[name] for name in names]
+    if len(set(indices)) != len(indices):
+        raise ValueError("Selected markers must map to distinct channels")
     if min(indices) < 0:
         raise ValueError("Channel indices must be zero based and non-negative")
     return indices

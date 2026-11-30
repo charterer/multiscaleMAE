@@ -24,9 +24,7 @@ from torch.utils.tensorboard import SummaryWriter
 import torchvision.transforms as transforms
 import torchvision
 
-import timm
-
-assert timm.__version__ == "0.3.2"  # version check
+from model.timm_compat import timm
 import timm.optim.optim_factory as optim_factory
 
 import model.util.misc as misc
@@ -67,6 +65,8 @@ def get_args_parser():
     parser.add_argument('--warmup_epochs', type=int, default=40, metavar='N',
                         help='epochs to warmup LR')
 
+    parser.add_argument('--normalization_path', required=True, type=str, help='JSON containing ordered training mean/std')
+
     # Dataset parameters
     parser.add_argument('--data_path', default='', type=str,
                         help='dataset path')
@@ -101,25 +101,16 @@ def get_args_parser():
     parser.add_argument('--dist_url', default='env://',
                         help='url used to set up distributed training')
     
+    parser.add_argument('--augmentation', choices=['historical', 'fixed_window'], default='historical',
+                        help='Historical random crop recipe, or an explicitly different fixed-window experiment')
+
     # Pipeline selection argument
     parser.add_argument('--pipeline', type=str, default='SCME', choices=['SCME', 'LTME'],
                         help='Pipeline to use: SCME or LTME')
     return parser
 
 
-def channel_augment(image):
-    num_channels = image.shape[0]
-    augmented_image = image * torch.exp(
-        torch.normal(torch.zeros(num_channels), torch.ones(num_channels) * 0.3)
-            .unsqueeze(1).unsqueeze(2))
-    return augmented_image
-
-
-def random_right_angle_rotation(image):
-    """Rotate by a multiple of 90 degrees without changing physical coverage."""
-    turns = int(torch.randint(0, 4, size=(1,)).item())
-    return torch.rot90(image, turns, dims=(-2, -1))
-
+from model.data.augmentation import make_transform
 
 def main(args):
     misc.init_distributed_mode(args)
@@ -134,14 +125,7 @@ def main(args):
     cudnn.benchmark = True
 
     try:
-        transform_codex = transforms.Compose([
-            transforms.ToTensor(),
-            transforms.Resize((args.input_size, args.input_size), interpolation=2),
-            transforms.Lambda(random_right_angle_rotation),
-            transforms.RandomHorizontalFlip(),
-            transforms.RandomVerticalFlip(),
-            channel_augment
-        ])
+        transform_codex = make_transform(args.pipeline, args.input_size, args.augmentation)
 
         # Conditionally import dataset classes based on the chosen pipeline
         if args.pipeline.upper() == 'SCME':
@@ -156,8 +140,10 @@ def main(args):
             dataset_class=CANVASDataset,
             channel_names_path=args.channel_names_path,
             channel_map_path=args.channel_map_path,
+            normalization_path=args.normalization_path,
         )
 
+        args.normalization = dataset_train.normalization_record
         sample_tile, _ = dataset_train[0]
         print(f"Sample tile size: {sample_tile.shape}")
 

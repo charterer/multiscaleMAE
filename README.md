@@ -26,7 +26,10 @@ external_validation/     independent-cohort signature transfer and survival test
 
 ## Installation
 
-The exact software environment is recorded in `environment.yml`:
+A Linux/CUDA core environment is recorded in `environment.yml`. The same core packages can be installed in a Python3.10 virtual environment
+with `pip install -r requirements-core.txt`. The older
+specification is archived in `environments/legacy_environment.yml`; it had
+incompatible NumPy/Python pins and should not be used for a new installation:
 
 ```bash
 conda env create -f environment.yml
@@ -67,17 +70,21 @@ institution-specific paths are embedded in the code.
 
 1. Convert multiplex TIFF images to Zarr and generate tiles with
    `src/preprocessing/run_preprocessing.sh`.
-2. Train either the LTME or SCME model with `src/model/pretrain.sh`.
+2. Supply ordered normalization statistics from the training images, then train
+   with `src/model/pretrain.sh`. Use 128-µm LTME or 20-µm SCME training tiles
+   for the historical random-crop recipe. Inference uses full 64-µm or 16-µm tiles.
 3. Extract embeddings and cluster them with
    `src/inference/canvas_base_run.sh`.
-4. Reproduce the discovery-cohort summaries with the notebooks in
-   `src/analysis/`.
+4. The notebooks in `src/analysis/` are historical exploratory analyses. They
+   contain older tests and figures and are not an end-to-end reproduction of
+   every result in the revised manuscript.
 
 For example:
 
 ```bash
 PIPELINE=LTME \
-DATA_PATH=/path/to/tiles \
+DATA_PATH=/path/to/training_tiles \
+NORMALIZATION_PATH=/path/to/training_normalization.json \
 OUTPUT_DIR=/path/to/checkpoints \
 EPOCHS=550 \
 NPROC_PER_NODE=4 \
@@ -85,7 +92,8 @@ bash src/model/pretrain.sh
 
 PIPELINE=LTME \
 MODEL_PATH=/path/to/checkpoints/checkpoint-549.pth \
-DATA_PATH=/path/to/tiles \
+DATA_PATH=/path/to/inference_tiles \
+NORMALIZATION_PATH=/path/to/training_normalization.json \
 SAVE_PATH=/path/to/embeddings \
 bash src/inference/canvas_base_run.sh
 ```
@@ -136,3 +144,47 @@ source tables are retained as historical artifacts.
 ## License
 
 See `LICENSE`.
+
+### Audit corrections and historical compatibility
+
+The audited core requires explicit marker order and normalization. It refuses
+silent reuse of existing converted images or embeddings. For a new run, create
+normalization before training and pass the same JSON to training and inference:
+
+```bash
+python -m model.data.normalization --pipeline LTME --tile_size 128 \
+  --data_path /path/to/training_tiles \
+  --channel_names_path /path/to/channels.txt \
+  --channel_map_path /path/to/channels.csv \
+  --output /path/to/training_normalization.json
+```
+
+Archived `mean.npy` and `std.npy` can be imported with `--mean_path` and
+`--std_path`. Supplying archived parameters reproduces their stated processing;
+it does not prove that historical training and inference used identical inputs.
+The historical McGill training and analysis stores used different saved
+normalization arrays, and some additional-marker images also differed.
+Replaying all analyzed LTMEs with training statistics retained 453 of 490
+original L2 tiles. The main GBM B-cell survival estimate remained approximately
+HR 0.50, but cluster assignments overall were sensitive to this change,
+particularly in brain metastases. These checks kept the original model and
+centroids fixed; they are not independent validation or a new clustering result.
+New core runs do not replace the saved manuscript models, labels or results.
+
+MATLAB boundary indices are one-based. New SCME conversion subtracts one before
+mapping them to image coordinates. `--boundary-index-base 0` exists only to
+replay the historical missing-subtraction behavior. Existing positions are
+preserved. The optional 21-to-24-channel consolidator now recognizes the CD8
+alias, but is not the 37-channel McGill processing pipeline.
+
+The default training augmentation restores the archived random-rotation and
+random-crop recipe. `--augmentation fixed_window` is a different experiment.
+Generic cluster IDs need not match archived manuscript labels. Run
+`python -m pytest tests_core_audit.py tests_model_audit.py` for regression checks, and
+`python tests/smoke_test.py` for the dataset smoke check. The historical PyTorch
+1.13/timm 0.3.2 combination is required for model checks. A compatibility bridge
+restores a removed collections alias without changing model operations or
+checkpoint keys. The pinned environment passes dependency checks, 22 regression
+tests, both dataset smoke checks and the training/inference help commands.
+Model tests exercise the real encoder and decoder. A separate statistical
+environment is documented in `external_validation/`.
