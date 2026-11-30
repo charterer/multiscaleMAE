@@ -90,36 +90,48 @@ SAVE_PATH=/path/to/embeddings \
 bash src/inference/canvas_base_run.sh
 ```
 
-## Independent validation
+## Independent-cohort follow-up
 
-The `external_validation/` directory contains a compact command-line workflow
-for the independent Mauldin et al. cohort. It documents the outcome-independent
-CD20-state and CD8-proximity definitions and reproduces the cross-panel Cox
-model. The included deidentified table is sufficient to reproduce the reported
-survival estimate without access to the raw images.
+The November 2026 revision uses a **separate analysis for each UVA panel**.
+For each patient, the proximity score is the percentage of B-cell candidates
+with a distinct CD8-positive neighbor minus the percentage expected from
+eligible nuclei in the same local tissue. The principal radius is 64 µm.
+Models adjust for age, performance status, resection, MGMT and overall CD8
+abundance. The two stained panels contain overlapping patients.
 
-See [`external_validation/README.md`](external_validation/README.md) for exact
-commands and input schemas.
+See [`external_validation/README.md`](external_validation/README.md) for
+measurement, survival, diagnostic and full 30-comparison correction commands.
+The current calculation is independent of MAE encoder weights. The reported
+historical B-cell SCME clustering used cleaned crops with earlier frozen
+encoders; neighborhood LTME models were trained from scratch on cleaned tissue.
+A fresh SCME survival result is not included in this release.
+
+The older 16-µm cross-panel model remains available for historical
+reproducibility. Its table, script and expected result **do not reproduce the
+current manuscript** and are explicitly labeled in the external-validation
+README. No old model output has been relabeled as a new result.
 
 ## Data availability
 
-The Karimi et al. imaging and survival data are available at
-[Zenodo](https://doi.org/10.5281/zenodo.7884599). The Mauldin et al. multiplex
-images were supplied by the original investigators and are not redistributed
-here. The code accepts portable tabular inputs, and the deidentified values
-underlying the external validation survival analyses are included in
-`external_validation/source_data/`.
+The McGill imaging and survival data are available at
+[Zenodo](https://doi.org/10.5281/zenodo.7884599). The UVA images and clinical
+records were provided under a data-use agreement and are not redistributed by
+this update. Current-model code accepts documented tabular inputs, which must
+be obtained under the applicable access arrangements. Only aggregate expected
+model estimates and synthetic tests have been added publicly. Existing legacy
+source tables are retained as historical artifacts.
 
 ## Reproducibility notes
 
-- CD8, spatial location, clinical variables, and survival are not used to
-  select the CD20+ cells or define their relative CD20 states.
-- The primary Cox model adjusts for age, sex, MGMT, the overall fraction of
-  selected CD20+ cells, and the overall fraction of CD8+ cells.
-- The two antibody panels are technical replication in the same patients; the
-  cross-panel consensus is not treated as a second independent cohort.
-- Analysis failures propagate as non-zero process exits so failed batch jobs do
-  not appear successful.
+- The reported UVA comparison is exploratory; overlapping panels are not two
+  independent patient cohorts.
+- Cell calls, accepted fields and artifact masks are fixed upstream inputs.
+  These scripts neither infer new cell identities nor choose them using survival.
+- Models use continuous proximity scores, with HRs per 10 percentage points;
+  no patient high/low cutoff is used for the current proximity analysis.
+- The complete documented radius family contains 30 panel/distance models.
+  The code refuses to label a smaller scan as the full correction.
+- Failed fits raise errors rather than silently dropping tests.
 
 ## License
 

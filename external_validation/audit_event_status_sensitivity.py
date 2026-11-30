@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the external model against the one uncertain complete-case event status."""
+"""Event-status sensitivity for the historical August 2026 model only."""
 
 from __future__ import annotations
 
