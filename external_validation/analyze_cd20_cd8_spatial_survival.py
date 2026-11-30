@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Reproduce the cross-panel CD20/CD8 spatial-survival model."""
+"""Historical August 2026 cross-panel model, NOT the current manuscript model.
+
+Use analyze_local_proximity.py for the November 2026 revision.
+"""
 
 from __future__ import annotations
 

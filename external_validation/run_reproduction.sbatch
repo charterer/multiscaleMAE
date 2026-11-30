@@ -7,11 +7,14 @@
 
 set -euo pipefail
 REPOSITORY_ROOT="${REPOSITORY_ROOT:-$(pwd)}"
-OUTPUT_DIR="${OUTPUT_DIR:-${REPOSITORY_ROOT}/outputs/external_validation}"
+OUTPUT_DIR="${OUTPUT_DIR:-${REPOSITORY_ROOT}/outputs/current_uva_64um}"
 PYTHON="${PYTHON:-python}"
+: "${FEATURES_CSV:?Set FEATURES_CSV to the current patient feature table}"
+: "${CLINICAL_CSV:?Set CLINICAL_CSV to the authorized clinical input}"
 mkdir -p "${OUTPUT_DIR}"
 
-"${PYTHON}" "${REPOSITORY_ROOT}/external_validation/analyze_cd20_cd8_spatial_survival.py" \
-  --input "${REPOSITORY_ROOT}/external_validation/source_data/cd20_cd8_spatial_survival_input.csv" \
+"${PYTHON}" "${REPOSITORY_ROOT}/external_validation/analyze_local_proximity.py" \
+  --features "${FEATURES_CSV}" \
+  --clinical "${CLINICAL_CSV}" \
   --output-dir "${OUTPUT_DIR}" \
-  --expected "${REPOSITORY_ROOT}/external_validation/source_data/expected_cd20_cd8_spatial_result.json"
+  --expected "${REPOSITORY_ROOT}/external_validation/source_data/expected_local_proximity_64um.csv"
