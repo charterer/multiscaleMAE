@@ -109,10 +109,12 @@ abundance. The two stained panels contain overlapping patients.
 
 See [`external_validation/README.md`](external_validation/README.md) for
 measurement, survival, diagnostic and full 30-comparison correction commands.
-The current calculation is independent of MAE encoder weights. The reported
-historical B-cell SCME clustering used cleaned crops with earlier frozen
-encoders; neighborhood LTME models were trained from scratch on cleaned tissue.
-A fresh SCME survival result is not included in this release.
+The current calculation is independent of MAE encoder weights. The final
+manuscript reports B-cell SCME models trained from scratch on cleaned tissue:
+none of the 20 panel-1/panel-2 clusters had a nominal survival association
+(all primary p values at least 0.11). Those completed training and survival
+runs are separate from the proximity commands in this repository. The earlier
+frozen-encoder results are historical results, not the final SCME result.
 
 The older 16-µm cross-panel model remains available for historical
 reproducibility. Its table, script and expected result **do not reproduce the
@@ -144,6 +146,21 @@ source tables are retained as historical artifacts.
 ## License
 
 See `LICENSE`.
+
+## Audited revision release
+
+See [RELEASE.md](RELEASE.md) for the code-audit scope, validation and revision
+provenance. The main McGill B-cell location models and the check excluding
+estimated survival times can also be reproduced from the manuscript's
+`Source Data 3-6.zip`:
+
+```bash
+python reproduction/reproduce_mcgill_location.py '/path/to/Source Data 3-6.zip'
+```
+
+This command reads the supplied archive and writes the four model estimates
+to standard output. It requires NumPy. The expected aggregate estimates are in
+`reproduction/expected_mcgill_location.csv`.
 
 ### Audit corrections and historical compatibility
 

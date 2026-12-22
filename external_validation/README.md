@@ -43,9 +43,12 @@ They are not two independent validation cohorts. TLS is excluded from this
 reported comparison; its exclusion does not reduce historical correction
 families for other analyses.
 
-Direct proximity does not use an encoder. Reported B-cell SCME clusters used
-cleaned crops with earlier frozen encoders; LTME models were trained from
-scratch. This release does not claim a fresh-SCME survival result.
+Direct proximity does not use an encoder. In the final manuscript, both SCME
+and LTME models were trained from scratch on cleaned tissue. None of the 20
+panel-1/panel-2 B-cell SCME clusters had a nominal survival association
+(all primary p values at least 0.11). The commands below reproduce the
+proximity analysis; they do not rerun those separate training and cluster
+survival analyses. Earlier frozen-encoder results remain historical.
 
 ## Install and test
 
