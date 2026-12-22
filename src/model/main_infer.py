@@ -22,9 +22,7 @@ import torch.backends.cudnn as cudnn
 from torch.utils.tensorboard import SummaryWriter
 import torchvision.transforms as transforms
 
-import timm
-
-assert timm.__version__ == "0.3.2"  # version check
+from model.timm_compat import timm
 import timm.optim.optim_factory as optim_factory
 
 import model.util.misc as misc
@@ -38,6 +36,8 @@ def get_args_parser():
     # Model parameters
     parser.add_argument('--chkpt_dir', default='', type=str, metavar='CHKPT',
                         help='Checkpoint path')
+
+    parser.add_argument('--normalization_path', required=True, type=str, help='JSON containing ordered training mean/std')
 
     # Dataset parameters
     parser.add_argument('--data_path', default='', type=str,
@@ -83,12 +83,17 @@ def show_image(image, title='', dapi_index = 0):
     plt.axis('off')
     return
 
-def prepare_model(chkpt_dir, norm_pix_loss, num_channels, arch='mae_vit_large_patch16'):
+def prepare_model(chkpt_dir, norm_pix_loss, num_channels, arch='mae_vit_large_patch16', normalization=None):
     # build model
     model = models_mae.__dict__[arch](norm_pix_loss=norm_pix_loss, in_chans = num_channels)
     # load model
-    checkpoint = torch.load(chkpt_dir, map_location='cpu')
-    msg = model.load_state_dict(checkpoint['model'], strict=False)
+    checkpoint = torch.load(chkpt_dir, map_location='cpu', weights_only=False)
+    if checkpoint.get('normalization') is not None:
+        from model.data.normalization import validate
+        old_mean,old_std=validate(checkpoint['normalization'],normalization['channels'])
+        new_mean,new_std=validate(normalization,normalization['channels'])
+        np.testing.assert_array_equal(old_mean,new_mean);np.testing.assert_array_equal(old_std,new_std)
+    msg = model.load_state_dict(checkpoint['model'], strict=True)
     print(msg)
     return model
 
@@ -173,6 +178,7 @@ def main(args):
         dataset_class=CANVASDataset,
         channel_names_path=args.channel_names_path,
         channel_map_path=args.channel_map_path,
+        normalization_path=args.normalization_path,
     )
     
     data_loader_train = torch.utils.data.DataLoader(
@@ -193,7 +199,7 @@ def main(args):
     if not nuclear_markers:
         raise ValueError("Expected DNA1 or DAPI among the model channels")
     dapi_index = dataset_train.common_channel_names.index(nuclear_markers[0])
-    model = prepare_model(args.chkpt_dir, args.norm_pix_loss, num_channels, 'mae_vit_large_patch16')                    
+    model = prepare_model(args.chkpt_dir, args.norm_pix_loss, num_channels, 'mae_vit_large_patch16', dataset_train.normalization_record)
     
     nb_sample = 0
 

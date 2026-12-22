@@ -36,6 +36,7 @@ def parse_args():
                         help="Text file containing one model channel per line")
     parser.add_argument("--channel_map_path", type=str,
                         help="CSV with marker and zero-based channel columns")
+    parser.add_argument("--normalization_path", required=True, help="Ordered training normalization JSON")
     return parser.parse_args()
 
 
@@ -50,6 +51,7 @@ def main():
         pipeline=args.pipeline,
         channel_names_path=args.channel_names_path,
         channel_map_path=args.channel_map_path,
+        normalization_path=args.normalization_path,
     )
     
     # Load dataset and display first batch for sanity-check
@@ -78,6 +80,7 @@ class Canvas:
         pipeline: str = "SCME",
         channel_names_path: str | None = None,
         channel_map_path: str | None = None,
+        normalization_path: str | None = None,
     ):
         self.model_path = model_path
         self.data_path = data_path
@@ -87,6 +90,7 @@ class Canvas:
         self.pipeline = pipeline.upper()
         self.channel_names_path = channel_names_path
         self.channel_map_path = channel_map_path
+        self.normalization_path = normalization_path
         os.makedirs(save_path, exist_ok=True)
         self.step_dict = self.get_step_dict()
 
@@ -110,7 +114,13 @@ class Canvas:
         model = models_mae.__dict__[model_name](norm_pix_loss=norm_pix_loss, in_chans=num_channels)
         model.to(self.device)
         print("Model initialized")
-        state_dict = torch.load(self.model_path, map_location=self.device)["model"]
+        checkpoint = torch.load(self.model_path, map_location=self.device, weights_only=False)
+        if checkpoint.get("normalization") is not None:
+            from model.data.normalization import validate
+            mean, std = validate(checkpoint["normalization"], dataloader.dataset.common_channel_names)
+            np.testing.assert_array_equal(mean, dataloader.dataset.mean)
+            np.testing.assert_array_equal(std, dataloader.dataset.std)
+        state_dict = checkpoint["model"]
         model.load_state_dict(state_dict)
         print("State dicts loaded")
         model.eval()
@@ -135,6 +145,7 @@ class Canvas:
             dataset_class=CANVASDatasetWithLocation,
             channel_names_path=self.channel_names_path,
             channel_map_path=self.channel_map_path,
+            normalization_path=self.normalization_path,
         )
         dataloader = torch.utils.data.DataLoader(
             dataset,
@@ -147,10 +158,11 @@ class Canvas:
     def get_tile_embedding(self, dataloader, model, output_suffix="tile_embedding", save_image=False, save_full_emb=False):
         output_path = os.path.join(self.save_path, output_suffix)
         os.makedirs(output_path, exist_ok=True)
-        if output_suffix in self.step_dict and "embedding_mean" in self.step_dict[output_suffix]:
-            if os.path.exists(self.step_dict[output_suffix]["embedding_mean"]):
-                print("Embedding already exists, skipping")
-                return
+        # File existence alone cannot bind results to a model, image inputs or normalization.
+        # Require a fresh destination rather than silently reusing or overwriting old results.
+        if os.path.isdir(output_path) and os.listdir(output_path):
+            raise FileExistsError('Embedding destination is not empty; use a new save_path')
+
         data_size = len(dataloader.dataset)
         num_channels = len(dataloader.dataset.common_channel_names)
         embedding_shape = (196, 1024)
@@ -159,7 +171,7 @@ class Canvas:
         if save_full_emb:
             embedding_tensor = np.memmap(os.path.join(output_path, "embedding_tensor.dat"), dtype=np.float16, mode="w+", shape=(data_size, *embedding_shape))
         image_mean_tensor = np.zeros((data_size, num_channels), dtype=np.float16)
-        embedding_mean_tensor = np.zeros((data_size, 1024), dtype=np.float16)
+        embedding_mean_tensor = np.zeros((data_size, 1024), dtype=np.float32)
         sample_name_list, tile_location_list = [], []
         celltype_list, boundary_list = [], []
         with torch.no_grad():
@@ -178,7 +190,7 @@ class Canvas:
                     sample_name_list.extend(labels)
                     tile_location_list.extend(locations)
                 image_mean_tensor[data_idx:data_idx+temp_size] = img_tensor.mean(dim=(2, 3)).to(torch.float16).cpu().numpy()
-                embedding_mean_tensor[data_idx:data_idx+temp_size] = embedding.mean(dim=1).cpu().numpy().astype(np.float16)
+                embedding_mean_tensor[data_idx:data_idx+temp_size] = embedding.mean(axis=1, dtype=np.float32)
                 if save_image:
                     image_tensor[data_idx:data_idx+temp_size] = img_tensor.cpu().numpy().astype(np.float16)
                 if save_full_emb:
@@ -212,7 +224,7 @@ class Canvas:
         with torch.no_grad():
             latent, mask, ids_restore = model.forward_encoder(imgs, mask_ratio)
             latent_no_cls = latent[:, 1:, :]
-            restored_latent = torch.gather(latent_no_cls, dim=1, index=ids_restore.unsqueeze(-1).repeat(1, 1, latent.shape[2])).detach().cpu().numpy().astype(np.float16)
+            restored_latent = torch.gather(latent_no_cls, dim=1, index=ids_restore.unsqueeze(-1).repeat(1, 1, latent.shape[2])).detach().float().cpu().numpy()
         return restored_latent
 
     def clustering(self, output_suffix="clustering", n_clusters=None):

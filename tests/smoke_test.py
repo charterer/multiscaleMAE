@@ -52,10 +52,13 @@ def write_image(root: Path, pipeline: str) -> None:
 def exercise(root: Path, pipeline: str) -> None:
     write_metadata(root)
     write_image(root, pipeline)
+    norm=root/"normalization.json"
+    norm.write_text(json.dumps(dict(channels=["CD20","CD8"],mean=[.5,.5],std=[.2,.2])))
     transform = transforms.Compose([transforms.ToTensor(), transforms.Resize((224, 224))])
     if pipeline == "LTME":
         dataset = LTMESlides(
             root,
+            normalization_path=norm,
             tile_size=32,
             transform=transform,
             dataset_class=LTMEDataset,
@@ -63,6 +66,7 @@ def exercise(root: Path, pipeline: str) -> None:
     else:
         dataset = SCMESlides(
             root,
+            normalization_path=norm,
             tile_size=16,
             transform=transform,
             dataset_class=SCMEDataset,

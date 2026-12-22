@@ -12,15 +12,16 @@
 #SBATCH --output=%x_%j.log
 
 set -euo pipefail
+: "${NORMALIZATION_PATH:?Set NORMALIZATION_PATH to the training normalization JSON}"
 
 : "${DATA_PATH:?Set DATA_PATH to the preprocessed tile directory}"
 : "${OUTPUT_DIR:?Set OUTPUT_DIR to the checkpoint directory}"
 
 PIPELINE="${PIPELINE:-LTME}"
 if [[ "${PIPELINE}" == "LTME" ]]; then
-  TILE_SIZE="${TILE_SIZE:-64}"
+  TILE_SIZE="${TILE_SIZE:-128}"
 else
-  TILE_SIZE="${TILE_SIZE:-16}"
+  TILE_SIZE="${TILE_SIZE:-20}"
 fi
 
 EPOCHS="${EPOCHS:-550}"
@@ -41,6 +42,7 @@ torchrun \
   -m model.main_pretrain \
   --pipeline "${PIPELINE}" \
   --epochs "${EPOCHS}" \
+  --augmentation "${AUGMENTATION:-historical}" \
   --batch_size "${BATCH_SIZE}" \
   --tile_size "${TILE_SIZE}" \
   --num_workers "${NUM_WORKERS}" \
@@ -48,4 +50,5 @@ torchrun \
   --output_dir "${OUTPUT_DIR}" \
   --log_dir "${LOG_DIR}" \
   --channel_names_path "${CHANNEL_NAMES_PATH}" \
+  --normalization_path "${NORMALIZATION_PATH}" \
   --channel_map_path "${CHANNEL_MAP_PATH}"

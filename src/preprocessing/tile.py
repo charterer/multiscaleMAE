@@ -8,10 +8,26 @@ from skimage.io import imsave
 from skimage.transform import resize
 import zarr
 
-def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, image_filename, mode='full'):
+def boundary_coordinates(indices, shape, index_base=1):
+    """MATLAB column-major linear indices -> zero-based (x,y) coordinates.
+
+    index_base=0 exists solely to replay the historical missing-subtraction
+    behavior. New MATLAB inputs use 1. Do not change old saved coordinates.
+    """
+    ix=np.asarray(indices).ravel()
+    if index_base not in (0,1) or not np.isfinite(ix).all() or (ix != np.floor(ix)).any():
+        raise ValueError('Invalid boundary indices or index base')
+    ix=ix.astype(np.int64)-index_base
+    if ((ix<0)|(ix>=np.prod(shape))).any():raise ValueError('Boundary index outside image')
+    y,x=np.unravel_index(ix,shape,order='F')
+    return np.c_[x,y]
+
+
+def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, image_filename, mode='full', boundary_index_base=1, seed=0):
     """
     SCME pipeline: Generate composite image and tile positions based on boundaries from MAT file.
     """
+    rng = random.Random(seed)
     # Define colors and common cell types
     colors = [
         (0, 0, 139), (173, 216, 230), (135, 206, 250), (212, 226, 228),
@@ -42,8 +58,7 @@ def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, ima
     all_boundaries_coords = []
     for i in range(boundaries_info.shape[1]):
         linear_indices = boundaries_info[0, i].flatten()
-        x_coords, y_coords = np.unravel_index(linear_indices, correct_dimensions)
-        boundary_coords = list(zip(x_coords, y_coords))
+        boundary_coords = boundary_coordinates(linear_indices,image.shape[1:3],boundary_index_base).tolist()
         # Calculate area using the shoelace formula
         def calculate_polygon_area(coords):
             x = np.array([pt[0] for pt in coords])
@@ -60,10 +75,10 @@ def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, ima
     global_max = np.max(image)
     for i in range(num_channels):
         color = colors[i] if i < len(colors) else (255, 255, 255)
-        channel_normalized = image[i, :, :] / global_max
+        channel_normalized = image[i, :, :] / global_max if global_max > 0 else np.zeros_like(image[i],dtype=float)
         for j in range(3):
             composite_image[:, :, j] += channel_normalized * color[j]
-    composite_image = np.clip(composite_image / np.max(composite_image, axis=(0, 1)) * brightness_factor, 0, 1)
+    composite_image = np.clip(composite_image / np.maximum(np.max(composite_image, axis=(0, 1)),1e-12) * brightness_factor, 0, 1)
     
     plt.figure(figsize=(15,15))
     plt.imshow(composite_image)
@@ -84,7 +99,7 @@ def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, ima
         for cell_type, boundaries in cell_type_groups.items():
             sample_count = min(len(boundaries), 100)
             if boundaries:
-                sampled_boundaries = random.sample(boundaries, sample_count)
+                sampled_boundaries = rng.sample(boundaries, sample_count)
                 sample_boundaries_coords.extend(sampled_boundaries)
                 sampled_cell_counts[cell_type] += sample_count
         sample_boundaries_coords.extend(other_cell_types)
@@ -101,7 +116,7 @@ def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, ima
         centroid_x = int(np.round(np.mean(boundary_array[:, 0])))
         centroid_y = int(np.round(np.mean(boundary_array[:, 1])))
         half_side_length = tile_size / 2
-        if 10 <= centroid_x <= width - 10 and 10 <= centroid_y <= height - 10:
+        if half_side_length <= centroid_x <= width - half_side_length and half_side_length <= centroid_y <= height - half_side_length:
             positions.append((centroid_y - half_side_length, centroid_x - half_side_length, cell_type, json.dumps(boundary_coords)))
     
     positions_file = os.path.join(output_tiles_path, f'positions_{tile_size}.csv')
@@ -109,6 +124,7 @@ def scme_gen_tiles(image, zarr_array, mat_data, tile_size, output_file_path, ima
         f.write(" ,h,w,celltype,boundary\n")
         for i, (h, w, celltype, boundary) in enumerate(positions):
             f.write(f"{i},{h},{w},{celltype},\"{boundary}\"\n")
+    plt.close()
     print(f"[SCME] Generated {len(positions)} tiles for image with shape {image.shape}")
 
 def ltme_gen_tiles(slide, tile_size=128, output_path=None):

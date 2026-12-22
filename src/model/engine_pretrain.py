@@ -30,6 +30,10 @@ def train_one_epoch(model: torch.nn.Module,
     print_freq = 20
 
     accum_iter = args.accum_iter
+    if accum_iter < 1:
+        raise ValueError("accum_iter must be positive")
+    grad_norm_sum = {name: 0.0 for name, _ in model.named_parameters()}
+    grad_norm_count = {name: 0 for name, _ in model.named_parameters()}
 
     optimizer.zero_grad()
 
@@ -53,39 +57,22 @@ def train_one_epoch(model: torch.nn.Module,
             print("Loss is {}, stopping training".format(loss_value))
             sys.exit(1)
 
-        loss = loss / accum_iter
-        loss_scaler(loss, optimizer, parameters=model.parameters(),
-                    update_grad=(data_iter_step + 1) % accum_iter == 0)
-#        if (data_iter_step + 1) % accum_iter == 0:
-#            optimizer.zero_grad()
-        # Gradient logging goes here
-        # Initialize a dictionary to store the sum of gradient norms and counts
-        grad_norm_sum = {name: 0.0 for name, _ in model.named_parameters()}
-        grad_norm_count = {name: 0 for name, _ in model.named_parameters()}
-
-        # ... Inside your training loop, accumulate the norms
-        if (data_iter_step + 1) % accum_iter == 0:
+        # The last accumulation group may contain fewer microbatches.
+        group_start = (data_iter_step // accum_iter) * accum_iter
+        group_size = min(accum_iter, len(data_loader) - group_start)
+        update_grad = ((data_iter_step + 1) % accum_iter == 0
+                       or data_iter_step + 1 == len(data_loader))
+        loss_scaler(loss / group_size, optimizer, parameters=model.parameters(),
+                    update_grad=update_grad)
+        if update_grad:
             for name, parameter in model.named_parameters():
                 if parameter.requires_grad and parameter.grad is not None:
                     grad_norm_sum[name] += parameter.grad.norm().item()
                     grad_norm_count[name] += 1
+            optimizer.zero_grad()
 
-        # ... After the training loop (at the end of an epoch), log the average norms
-        if log_writer is not None:
-            for name in grad_norm_sum:
-                if grad_norm_count[name] > 0:
-                    average_grad_norm = grad_norm_sum[name] / grad_norm_count[name]
-                    log_writer.add_scalar(f'grad_norm_avg/{name}', average_grad_norm, epoch)
-            # Reset for the next epoch
-            grad_norm_sum = {name: 0.0 for name in grad_norm_sum}
-            grad_norm_count = {name: 0 for name in grad_norm_count}
-
-    
-    
-
-        optimizer.zero_grad()
-
-        torch.cuda.synchronize()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
 
         metric_logger.update(loss=loss_value)
 
@@ -93,7 +80,7 @@ def train_one_epoch(model: torch.nn.Module,
         metric_logger.update(lr=lr)
 
         loss_value_reduce = misc.all_reduce_mean(loss_value)
-        if log_writer is not None and (data_iter_step + 1) % accum_iter == 0:
+        if log_writer is not None and update_grad:
             """ We use epoch_1000x as the x-axis in tensorboard.
             This calibrates different curves when batch size changes.
             """
@@ -101,6 +88,11 @@ def train_one_epoch(model: torch.nn.Module,
             log_writer.add_scalar('train_loss', loss_value_reduce, epoch_1000x)
             log_writer.add_scalar('lr', lr, epoch_1000x)
 
+
+    if log_writer is not None:
+        for name, count in grad_norm_count.items():
+            if count:
+                log_writer.add_scalar(f'grad_norm_avg/{name}', grad_norm_sum[name] / count, epoch)
 
     # gather the stats from all processes
     metric_logger.synchronize_between_processes()

@@ -83,6 +83,7 @@ class SlidesDataset(data.Dataset):
         transform=None,
         dataset_class=None,
         use_normalization=True,
+        normalization_path=None,
         channel_names_path=None,
         channel_map_path=None,
     ):
@@ -90,6 +91,7 @@ class SlidesDataset(data.Dataset):
         self.tile_size = tile_size
         self.transform = transform
         self.use_normalization = use_normalization
+        self.normalization_path = normalization_path
         self.channel_names_path = resolve_metadata_path(
             self.slides_root_path,
             channel_names_path,
@@ -156,40 +158,6 @@ class SlidesDataset(data.Dataset):
         return slides, lengths
 
     def get_normalization_stats(self):
-        stats_path = self.slides_root_path / "stats"
-        mean_path = stats_path / "mean.npy"
-        std_path = stats_path / "std.npy"
-        if mean_path.is_file() and std_path.is_file():
-            mean = np.load(mean_path)
-            std = np.load(std_path)
-        else:
-            channel_count = len(self.common_channel_names)
-            mean_sum = np.zeros(channel_count, dtype=float)
-            std_sum = np.zeros(channel_count, dtype=float)
-            counts = np.zeros(channel_count, dtype=float)
-            rng = np.random.default_rng(42)
-            sample_size = min(1000, len(self))
-            indices = rng.choice(len(self), size=sample_size, replace=False)
-            for index in indices:
-                slide, local_index = self._locate(int(index))
-                image, _ = slide[local_index]
-                channel_means = np.asarray(image.mean(axis=(1, 2)), dtype=float)
-                channel_stds = np.asarray(image.std(axis=(1, 2)), dtype=float)
-                usable = np.isfinite(channel_means) & np.isfinite(channel_stds)
-                usable &= (channel_means != 0) | (channel_stds != 0)
-                mean_sum[usable] += channel_means[usable]
-                std_sum[usable] += channel_stds[usable]
-                counts[usable] += 1
-            mean = np.divide(mean_sum, counts, out=np.zeros_like(mean_sum), where=counts > 0)
-            std = np.divide(std_sum, counts, out=np.ones_like(std_sum), where=counts > 0)
-            mean = mean[:, None, None]
-            std = safe_standard_deviation(std)[:, None, None]
-            stats_path.mkdir(parents=True, exist_ok=True)
-            np.save(mean_path, mean)
-            np.save(std_path, std)
-        expected = (len(self.common_channel_names), 1, 1)
-        if mean.shape != expected or std.shape != expected:
-            raise ValueError(
-                f"Normalization arrays must have shape {expected}; got {mean.shape} and {std.shape}"
-            )
-        return mean, safe_standard_deviation(std)
+        from model.data.normalization import load
+        self.normalization_record, arrays = load(self.normalization_path, self.common_channel_names)
+        return arrays

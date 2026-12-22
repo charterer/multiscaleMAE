@@ -77,7 +77,7 @@ class SlideDataset(data.Dataset):
             # Convert mask to patch-pixel level grid
             mask = resize(mask_temp, (grid_width, grid_height), anti_aliasing=False)
         else:
-            mask = np.ones(grid_width, grid_height) # Tile all regions
+            mask = np.ones((grid_width, grid_height)) # Tile all regions
         return mask
 
     def generate_tiles(self, tile_size, mask_path = None, mask_id = 'default', threshold = 0.99):
