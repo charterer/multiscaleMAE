@@ -161,7 +161,7 @@ def main(args):
     num_channels = len(channel_names)
     '''
     
-    transform_codex = transforms.Compose([
+    image_transform = transforms.Compose([
         transforms.ToTensor(),
         transforms.Resize(args.input_size, interpolation = 2),
         ])
@@ -174,7 +174,7 @@ def main(args):
     dataset_train = SlidesDataset(
         args.data_path,
         tile_size=tile_size,
-        transform=transform_codex,
+        transform=image_transform,
         dataset_class=CANVASDataset,
         channel_names_path=args.channel_names_path,
         channel_map_path=args.channel_map_path,

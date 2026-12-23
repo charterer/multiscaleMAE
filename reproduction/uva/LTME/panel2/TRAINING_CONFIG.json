@@ -1,0 +1,31 @@
+{
+  "panel": "panel2",
+  "channels": [
+    "DAPI",
+    "CD20",
+    "CD8",
+    "CD4",
+    "IFNy",
+    "IgG",
+    "Ki67"
+  ],
+  "model": "mae_vit_large_patch16",
+  "input_size": 224,
+  "epochs": 300,
+  "warmup_epochs": 20,
+  "channel_jitter_sigma": 0.1,
+  "augmentation": "fixed_scale",
+  "seed": 20261117,
+  "effective_batch": 128,
+  "mask_ratio": 0.75,
+  "weight_decay": 0.05,
+  "blr": 0.0001,
+  "lr": 5e-05,
+  "min_lr": 0.0,
+  "norm_pix_loss": false,
+  "initialization": "random_from_scratch",
+  "checkpoint_selection": "fixed_final_epoch",
+  "normalization_sha256": "62702b4107888e68fb55c4a8211a1c2090c0fe63c83bda08dcb9db24535a79f0",
+  "training_tiles": 70730,
+  "validation_tiles": 7129
+}

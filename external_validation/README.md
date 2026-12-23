@@ -1,54 +1,45 @@
-# UVA B-cell proximity and survival
+# B cell proximity to CD8-positive cells in UVA glioblastoma sections
 
-This folder contains the November 2026 revision's **panel-specific local
-proximity analysis**. The older 16-µm cross-panel model is retained for
-historical reproduction and is not the current manuscript result.
+These scripts calculate the proximity measure in Fig. 8b, fit the survival
+models in Fig. 8d and repeat the analysis at the distances in Supplementary
+Fig. 14. Run commands from the repository root.
 
-## What the current score measures
+## Proximity score
 
-Within each retained field, determine which accepted B-cell candidates have a
-**distinct** CD8-positive cell within 64 µm. For each candidate, estimate the
-background proportion of eligible nuclei with such a neighbor in the same
-256 × 256 µm square. Average four grid placements, offset by (0,0), (0,128),
-(128,0) and (128,128) µm. Pool counts within each patient and panel:
+For each B cell candidate, we asked whether a **distinct** CD8-positive
+cell lay within 64 µm. To estimate how often that would occur locally, we
+calculated the fraction of eligible nuclei with such a neighbor in the same
+256 × 256 µm square. We averaged four grid placements with offsets of
+(0, 0), (0, 128), (128, 0) and (128, 128) µm. We then pooled counts by
+patient separately for each panel.
 
 ```
-score = (observed near-CD8 candidates - expected near-CD8 candidates)
-        / assessable candidates
+score = (observed count − sum of local expected probabilities) / assessable candidates
 ```
 
-A score of 0.10 means 10 percentage points more candidates have a CD8-positive
-neighbor than expected locally. It is not a CD8 cell count or marker brightness.
-Patients, not fields or cells, are the statistical units. Zero assessable
-candidates give an undefined score, not zero enrichment.
+A score of 0.10 means the observed percentage exceeds the local expectation
+by ten percentage points. A patient with no assessable candidates has a
+missing score.
 
-Reference nuclei have an assessable neighborhood and either measurable CD20
-or membership in the frozen source-assisted candidate set. Eligible candidate
-nuclei are included in the reference set, matching the reported calculation.
-A cell's own CD8 expression never counts as a distinct neighbor.
+Reference nuclei must have an assessable neighborhood and either measurable
+CD20 or membership in the broader candidate set. Eligible candidate nuclei
+are included among the reference nuclei. CD8 staining on the candidate
+itself does not count as a neighbor.
 
-## Scope and provenance
+## Study population
 
-Inputs are **frozen nucleus measurements and candidate calls** from the
-accepted processed images. This release does not reimplement spectral unmixing,
-artifact adjudication or candidate classification. Supplementary Methods and
-Supplementary Figure 16 describe those procedures and their limitations. The
-current image-supported calls differ from the historical count-matched calls.
+The inputs are measurements from accepted fields after staining correction
+and candidate identification. See the Supplementary Methods and Supplementary
+Fig. 16 for these steps. Of 2,374 fields, 2,302 were retained. There were
+8,022 candidates in panel 1 and 14,083 in panel 2 before applying the distance
+and clinical eligibility criteria. The adjusted 64 µm models used 60 patients
+in panel 1 and 59 in panel 2. Many patients contributed to both panels.
+The smaller TLS panel was excluded from this comparison.
 
-The reported panels contain 2,374 fields, with 72 excluded and 2,302 retained.
-There are 8,022 accepted candidates in panel 1 and 14,083 in panel 2 before
-radius-specific availability and clinical exclusions. The 64-µm adjusted
-models include 60 and 59 overlapping patients in separately stained sections.
-They are not two independent validation cohorts. TLS is excluded from this
-reported comparison; its exclusion does not reduce historical correction
-families for other analyses.
-
-Direct proximity does not use an encoder. In the final manuscript, both SCME
-and LTME models were trained from scratch on cleaned tissue. None of the 20
-panel-1/panel-2 B-cell SCME clusters had a nominal survival association
-(all primary p values at least 0.11). The commands below reproduce the
-proximity analysis; they do not rerun those separate training and cluster
-survival analyses. Earlier frozen-encoder results remain historical.
+The proximity score depends on staining and position. Training the image
+models is a separate analysis. See the [training instructions](../README.md#uva-training)
+for the four panel and scale combinations. None of the 20 SCME clusters
+had an adjusted survival association at nominal p < 0.05.
 
 ## Install and test
 
@@ -64,24 +55,24 @@ independent Efron Cox implementation. No patient data are needed for tests.
 
 ## Build scores from accepted measurements
 
-The input CSV has one row per retained nucleus and radius. Include **all
-reference nuclei**, not just B-cell candidates.
+The input CSV has one row per retained nucleus and radius. Include all
+reference nuclei as well as the candidate calls.
 
 | Column | Meaning |
 | --- | --- |
-| `panel, patient_id, field, nucleus_label, radius_um` | Unique row key; panel is `panel1` or `panel2` |
+| `panel, patient_id, field, nucleus_label, radius_um` | Unique row key. Panel is `panel1` or `panel2` |
 | `x_um, y_um` | Coordinates on the 1-µm analysis grid |
 | `CD20_measurable` | Availability under frozen field/pixel checks |
-| `source_assisted` | Frozen broader candidate membership |
-| `image_supported` | Frozen primary candidate membership; a subset of source-assisted |
+| `source_assisted` | Membership in the broader candidate set |
+| `image_supported` | Image-supported candidate, a subset of the broader set |
 | `neighbor_known` | CD8-neighbor status is evaluable at this radius |
 | `near_CD8` | 1 for a distinct CD8-positive neighbor, 0 for assessable absence, blank if unknown |
 | `CD8_positive, CD8_measurable` | Frozen CD8 call and availability |
 
 Boolean columns accept 0/1 or true/false. Do not turn unavailable measurements
-into negative calls. The upstream radius rule requires the field edge to be
-at least the radius away, and either a detected distinct CD8 neighbor within
-that radius or no unavailable CD8 area/nucleus within it. Grid coordinates were
+into negative calls. The field edge must be
+at least one radius away. Within that radius the candidate needs either a
+distinct CD8-positive neighbor or complete CD8 coverage to count as assessable. Grid coordinates were
 `(native_center + 0.5) * resized_dimension / native_dimension`. Neighbor
 distances and availability use calibrated upstream measurements, not display
 pixels.
@@ -89,7 +80,7 @@ pixels.
 ```bash
 python external_validation/build_local_proximity.py \
   --measurements /path/to/accepted_nucleus_measurements.csv \
-  --output-dir outputs/current_uva_scores
+  --output-dir outputs/uva_scores
 ```
 
 This writes field counts, patient features and input hashes without accessing
@@ -124,7 +115,7 @@ infer endpoint status from survival time or blanket-fill unknown statuses.
 python external_validation/analyze_local_proximity.py \
   --features /path/to/patient_features.csv \
   --clinical /path/to/clinical.csv \
-  --output-dir outputs/current_uva_64um \
+  --output-dir outputs/uva_64um \
   --diagnostics \
   --expected external_validation/source_data/expected_local_proximity_64um.csv
 ```
@@ -146,46 +137,54 @@ sensitivity model.
 
 The exploratory family includes both panels at 16, 32, 48, 64, 80, 96, 128,
 160, 192, 224, 256, 320, 384, 448 and 512 µm: 30 estimable comparisons.
-Larger attempted radii lacked sufficient available tissue; their coverage
-limitations are reported in the manuscript, not treated as successful tests.
+At larger radii fewer candidates had a fully visible neighborhood.
+Supplementary Fig. 14 reports the drop in coverage through 512 µm.
 
 ```bash
 python external_validation/analyze_local_proximity.py \
   --features /path/to/all_15_radii_patient_features.csv \
   --clinical /path/to/clinical.csv \
-  --output-dir outputs/current_uva_scan \
+  --output-dir outputs/uva_scan \
   --scan \
   --expected external_validation/source_data/expected_local_proximity_scan.csv
 ```
 
-The command requires the complete documented family and stops on a failed
-fit rather than silently reducing the correction denominator. For panel 1,
+All 30 models must fit for the correction to run. For panel 1,
 Holm-adjusted p values are approximately 0.0511 at 64 µm, 0.00981 at 80 µm
 and 0.0539 at 96 µm. The 64-µm result is not significant at 0.05 after this
-correction. These are exploratory associations, not proof of a mechanism or
-independent validation of a selected cluster.
+correction. The distance analysis was exploratory.
 
 ## Data access
 
-No new individual-level inputs are distributed. Obtain UVA data and accepted
-measurements under the applicable data-use arrangement. The manuscript's
-Source Data provide aggregate results; forest-plot estimates cannot reconstruct
-an individual-level Cox model. The expected-results CSVs here contain only
-aggregate model estimates. Synthetic tests run without patient data.
+The [reference tables](source_data/README.md) contain the aggregate model
+estimates. The paper's Source Data include the plotted patient percentages
+and imaging summaries. Fitting the adjusted UVA models also requires
+clinical records and linked imaging features from the original investigators.
 
-## Historical August 2026 analysis
+## Earlier 16 µm analysis
 
-This command reproduces an **older, different** 16-µm cross-panel model:
+The earlier pooled analysis used a different candidate definition, exposure
+and covariates. The following command requires the corresponding authorized
+input table. It cannot reproduce Fig. 8d.
 
 ```bash
 python external_validation/analyze_cd20_cd8_spatial_survival.py \
-  --input external_validation/source_data/cd20_cd8_spatial_survival_input.csv \
-  --output-dir outputs/historical_uva_august_2026 \
+  --input /path/to/pooled_features.csv \
+  --output-dir outputs/pooled_16um \
   --expected external_validation/source_data/expected_cd20_cd8_spatial_result.json
 ```
 
-Its candidate ranking, pooled exposure and covariates differ from the current
-analysis. The old table cannot reproduce the revision's results.
-`audit_event_status_sensitivity.py` and the original
-`tests/cd20_cd8_spatial_survival_smoke_test.py` also refer to that historical
-model.
+The input contains one row per subject with a study code (`subject_id`),
+follow-up (`survival_months`), endpoint indicator (`event`), `age_years`,
+`sex_female`, `mgmt_methylated` and three standardized imaging measurements.
+These were the fraction of selected candidates near CD8-positive cells
+(`candidate_near_fraction_consensus_z`), the total candidate fraction
+(`candidate_fraction_z_consensus_z`) and the CD8-positive fraction
+(`cd8_fraction_z_consensus_z`).
+
+Two source records lacked endpoint status. One entered the pooled complete-case
+model as censored. Treating that record as an event or excluding it gave hazard
+ratios of 0.61 and 0.62, respectively. To repeat the check, supply the input
+file and the relevant study code to `audit_event_status_sensitivity.py` using
+`--input` and `--subject-id`. The synthetic test for this model is
+`tests/cd20_cd8_spatial_survival_smoke_test.py`.

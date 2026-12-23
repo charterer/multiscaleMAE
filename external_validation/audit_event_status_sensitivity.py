@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Event-status sensitivity for the historical August 2026 model only."""
+"""Event-status sensitivity for the pooled 16 µm model."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from analyze_cd20_cd8_spatial_survival import fit_model
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
-    parser.add_argument("--subject-id", default="M062")
+    parser.add_argument("--subject-id", required=True)
     args = parser.parse_args()
 
     frame = pd.read_csv(args.input, dtype={"subject_id": str})

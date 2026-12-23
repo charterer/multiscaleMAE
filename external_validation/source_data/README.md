@@ -1,44 +1,18 @@
-# Aggregate current results and historical inputs
+# Reference estimates for the UVA analyses
 
-`expected_local_proximity_64um.csv` contains the two aggregate estimates for the
-current 64-µm proximity score. `expected_local_proximity_scan.csv` contains the
-30 aggregate panel/distance estimates and their Holm-adjusted p values.
-These contain no patient-level rows. They are reference outputs, not model inputs.
+The CSV files contain aggregate Cox model results. Each row corresponds to
+one panel and one distance. The hazard ratio is for a ten percentage point
+increase in observed minus locally expected proximity.
 
-The other files in this directory belong to the **historical August 2026
-16-µm cross-panel analysis**. They do not encode the current cell calls, local
-expectation, panel-specific predictors or adjustment set. See the parent README
-for current input schemas and for instructions to reproduce the historical result.
+- `expected_local_proximity_64um.csv` contains the two estimates in Fig. 8d.
+- `expected_local_proximity_scan.csv` contains 15 distances per panel and
+  Holm-adjusted p values across all 30 comparisons.
 
-## Historical source table
+Use the `--expected` option in the [analysis guide](../README.md) to compare
+a new run against these results. Fitting the models requires the individual
+imaging features and clinical records obtained through the study investigators.
 
-`cd20_cd8_spatial_survival_input.csv` contains the deidentified patient-level
-values used in the cross-panel Mauldin et al. Cox model. Subject labels were
-replaced with sequential `M###` identifiers. Each subject appears once.
-
-`expected_cd20_cd8_spatial_result.json` records the historical August 2026 estimate and is
-used as a machine-readable regression test by
-`analyze_cd20_cd8_spatial_survival.py`.
-
-Column definitions:
-
-- `candidate_near_fraction_consensus_z`: standardized cross-panel fraction of
-  selected CD20+ cells within 16 µm of a CD8+ cell.
-- `candidate_fraction_z_consensus_z`: standardized cross-panel total burden of
-  selected CD20+ cells.
-- `cd8_fraction_z_consensus_z`: standardized cross-panel total CD8-positive
-  cell fraction.
-- `event`: 1 = observed survival endpoint and 0 = censored.
-- `tls_present`: reported tertiary lymphoid structure status; supplied for the
-  historical sensitivity analyses but not used in the primary model.
-
-The original clinical workbook contained two blank event-status values, which
-are encoded as censored in this derived table. Only one of those records
-(`M062`) enters the historical complete-case model. Treating `M062` as an event or
-excluding it leaves the association significant (HR 0.61, p = 0.019 and HR
-0.62, p = 0.025, respectively). This can be checked with:
-
-```bash
-python external_validation/audit_event_status_sensitivity.py \
-  --input external_validation/source_data/cd20_cd8_spatial_survival_input.csv
-```
+The JSON file `expected_cd20_cd8_spatial_result.json` contains the estimate
+for the earlier 16 µm analysis that pooled both panels. It uses a different
+exposure and adjustment set. It is included for comparison with that earlier
+model only.

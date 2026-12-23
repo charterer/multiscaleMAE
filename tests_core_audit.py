@@ -1,4 +1,4 @@
-"""Regression tests for failures found during the November 2026 code audit."""
+"""Regression tests for preprocessing, training, feature extraction and clustering."""
 from pathlib import Path
 from types import SimpleNamespace
 import sys

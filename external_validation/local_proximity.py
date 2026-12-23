@@ -1,4 +1,4 @@
-"""Patient-level UVA proximity analysis used in the November 2026 revision.
+"""Patient-level UVA proximity analysis for Fig. 8 and Supplementary Fig. 14.
 
 This starts from accepted cell measurements, not raw fluorescence. Cell calling,
 artifact exclusion and radius-specific availability are upstream inputs. See

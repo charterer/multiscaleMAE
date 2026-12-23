@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Portable multi-GPU training template. Submit with sbatch or run in an
-# allocated GPU session. Required variables: DATA_PATH and OUTPUT_DIR.
+# allocated GPU session. Requires DATA_PATH, OUTPUT_DIR and NORMALIZATION_PATH for generic runs.
 
 #SBATCH --time=3-00:00:00
 #SBATCH --nodes=1
@@ -12,6 +12,17 @@
 #SBATCH --output=%x_%j.log
 
 set -euo pipefail
+if [[ -n "${UVA_PANEL:-}" ]]; then
+  if [[ -n "${CHANNEL_JITTER_SIGMA:-}${WARMUP_EPOCHS:-}${EPOCHS:-}${BATCH_SIZE:-}${AUGMENTATION:-}${TILE_SIZE:-}" ]]; then
+    echo "UVA training uses the saved panel settings. Unset generic training overrides." >&2
+    exit 2
+  fi
+  export PYTHONPATH="$(pwd)/src${PYTHONPATH:+:$PYTHONPATH}"
+  exec torchrun --standalone --nnodes=1 --nproc_per_node="${NPROC_PER_NODE:-4}" \
+    -m model.pretrain_uva --pipeline "${PIPELINE:?Set PIPELINE to SCME or LTME}" \
+    --panel "${UVA_PANEL}" --data_path "${DATA_PATH:?Set DATA_PATH to training.zarr}" \
+    --output_dir "${OUTPUT_DIR:?Set OUTPUT_DIR for checkpoints}"
+fi
 : "${NORMALIZATION_PATH:?Set NORMALIZATION_PATH to the training normalization JSON}"
 
 : "${DATA_PATH:?Set DATA_PATH to the preprocessed tile directory}"
@@ -42,6 +53,8 @@ torchrun \
   -m model.main_pretrain \
   --pipeline "${PIPELINE}" \
   --epochs "${EPOCHS}" \
+  --warmup_epochs "${WARMUP_EPOCHS:-40}" \
+  --channel_jitter_sigma "${CHANNEL_JITTER_SIGMA:-0.3}" \
   --augmentation "${AUGMENTATION:-historical}" \
   --batch_size "${BATCH_SIZE}" \
   --tile_size "${TILE_SIZE}" \

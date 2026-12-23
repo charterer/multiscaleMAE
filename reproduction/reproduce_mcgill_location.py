@@ -1,44 +1,111 @@
-"""Reproduce the original and estimated-time-exclusion McGill location models.
-Run with the path to Source Data 3-6.zip as the sole command-line argument.
-Requires numpy.
-"""
-import zipfile,csv,io,sys
-z=zipfile.ZipFile(sys.argv[1])
-read=lambda key:list(csv.DictReader(io.StringIO(z.read(key).decode('utf-8-sig'))))
-import numpy as np
-from math import erfc,sqrt,exp
-def cox(T,E,X):
- X=np.array(X,dtype=float);t=np.array(T,float);e=np.array(E,int)
- std=X.std(0);X=(X-X.mean(0))/std
- ii=np.argsort(-t);X,t,e=X[ii],t[ii],e[ii];S=X[e==1].sum(0);events=np.where(e==1)[0]
- a=(t[None,:]>=t[events,None]).astype(float)
- for i in events[np.unique(t[events],return_index=True)[1]]:
-  b=(t==t[i])&(e==1)
-  if b.sum()>1:a[t[events]==t[i]]-=np.outer(np.arange(b.sum())/b.sum(),b)
- v=np.zeros(len(S))
- for k in range(100):
-  ex=a*np.exp(X@v)[None,:];w=ex/ex.sum(1,keepdims=True); mu=w@X
-  V=X.T@(w.sum(0)[:,None]*X)-mu.T@mu
-  dv=np.linalg.solve(V,S-mu.sum(0));v+=dv/max(1.,abs(X@dv).max()/1.5)
-  if np.max(abs(dv))<1e-10:break
- else:raise Exception(k)
- b=v/std;cov=np.linalg.inv(V)/np.outer(std,std);ll=S@v-np.log(ex.sum(1)).sum()
- return b,cov,ll
-def report(x,s):
- return np.array([exp(x),exp(x-1.9599639845*s),exp(x+1.9599639845*s),erfc(abs(x/s)/sqrt(2))])
-def check(c,i=-1,scale=1):return report(c[0][i]*scale,sqrt(c[1][i,i])*scale)
-def mc(R,keys):return cox([x['os_days'] for x in R],[x['os_event'] for x in R],[[x[k] for k in keys] for x in R])
+"""Fit the McGill CD20-high B cell location models from the Source Data archive."""
 
-R=read('Karimi/Fig7_Patient_burdens.csv')
-est={r['patient_id']for r in read('Revision_3_6/Survival_time_flags.csv')if r['estimated_survival_time']=='1'}
-k=['age','sex','mgmt'];L=['high_inside_L2','high_outside_L2','high_unmapped']
-C=[r for r in R if all(r[v]for v in k)]
-assert len(C)==83
-writer=csv.writer(sys.stdout)
-writer.writerow(['sample','n','location','SD_in_88','hr_per_SD','lower95','upper95','p','Wald_p_equal_absolute_change'])
-for subset,samp in [(C,'main'),([r for r in C if r['patient_id'] not in est],'exclude_estimated')]:
- c=mc(subset,k+L)
- p=report(c[0][3]-c[0][4],np.sqrt(c[1][3,3]+c[1][4,4]-2*c[1][3,4]))[-1]
- for i,key in enumerate(L[:2]):
-  sd=np.std([float(x[key])for x in R],ddof=1)
-  writer.writerow([samp,len(subset),key,sd,*check(c,3+i,sd),p])
+import argparse
+import csv
+import io
+from math import erfc, exp, sqrt
+from pathlib import Path
+import sys
+import zipfile
+
+import numpy as np
+
+
+COVARIATES = ("age", "sex", "mgmt")
+LOCATIONS = ("high_inside_L2", "high_outside_L2", "high_unmapped")
+
+
+def read_table(archive, path):
+    with archive.open(path) as source:
+        return list(csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig")))
+
+
+def fit_cox(times, events, features):
+    """Cox regression with Efron ties. Return coefficients and their covariance."""
+    x = np.asarray(features, dtype=float)
+    time = np.asarray(times, dtype=float)
+    event = np.asarray(events, dtype=int)
+    if not np.isfinite(x).all() or not np.isfinite(time).all():
+        raise ValueError("All predictors and survival times must be finite")
+    if not np.isin(event, [0, 1]).all() or not event.any():
+        raise ValueError("Expected binary event indicators and at least one event")
+    sd = x.std(axis=0)
+    if np.any(sd == 0):
+        raise ValueError("Constant predictor in the fitted sample")
+    x = (x - x.mean(axis=0)) / sd
+    order = np.argsort(-time)
+    x, time, event = x[order], time[order], event[order]
+    observed = np.flatnonzero(event)
+    event_total = x[observed].sum(axis=0)
+
+    # Each row describes the risk set for one observed event. For a group of
+    # d tied events, remove fractions 0/d through (d-1)/d of their risk weights.
+    risk = (time[None, :] >= time[observed, None]).astype(float)
+    for t in np.unique(time[observed]):
+        tied = (time == t) & (event == 1)
+        count = tied.sum()
+        if count > 1:
+            risk[time[observed] == t] -= np.outer(np.arange(count) / count, tied)
+
+    beta = np.zeros(x.shape[1])
+    for _ in range(100):
+        weights = risk * np.exp(x @ beta)[None, :]
+        weights /= weights.sum(axis=1, keepdims=True)
+        mean = weights @ x
+        information = x.T @ (weights.sum(axis=0)[:, None] * x) - mean.T @ mean
+        step = np.linalg.solve(information, event_total - mean.sum(axis=0))
+        # Limit the largest change in the linear predictor per iteration.
+        beta += step / max(1.0, np.abs(x @ step).max() / 1.5)
+        if np.max(np.abs(step)) < 1e-10:
+            return beta / sd, np.linalg.inv(information) / np.outer(sd, sd)
+    raise RuntimeError("Cox model did not converge after 100 iterations")
+
+
+def estimates(rows, flags):
+    """Use the full cohort SDs for both the primary and sensitivity models."""
+    estimated = {r["patient_id"] for r in flags if r["estimated_survival_time"] == "1"}
+    ids = [r["patient_id"] for r in rows]
+    flag_ids = [r["patient_id"] for r in flags]
+    if len(set(ids)) != len(ids) or len(set(flag_ids)) != len(flag_ids) or set(ids) != set(flag_ids):
+        raise ValueError("Expected one row per patient and matching IDs in the two tables")
+    complete = [r for r in rows if all(r[key] for key in COVARIATES)]
+    measured = [r for r in complete if r["patient_id"] not in estimated]
+    columns = COVARIATES + LOCATIONS
+    inside, outside = map(columns.index, LOCATIONS[:2])
+
+    for sample, patients in (("main", complete), ("exclude_estimated", measured)):
+        beta, cov = fit_cox(
+            [r["os_days"] for r in patients],
+            [r["os_event"] for r in patients],
+            [[r[key] for key in columns] for r in patients],
+        )
+        # The contrast compares the same absolute change at both locations.
+        difference = beta[inside] - beta[outside]
+        variance = cov[inside, inside] + cov[outside, outside] - 2 * cov[inside, outside]
+        contrast_p = erfc(abs(difference) / sqrt(2 * variance))
+        for index in (inside, outside):
+            location = columns[index]
+            sd = np.std([float(r[location]) for r in rows], ddof=1)
+            log_hr = beta[index] * sd
+            se = sqrt(cov[index, index]) * sd
+            margin = 1.9599639845 * se
+            yield (sample, len(patients), location, sd, exp(log_hr),
+                   exp(log_hr - margin), exp(log_hr + margin),
+                   erfc(abs(log_hr / se) / sqrt(2)), contrast_p)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path, help="Source Data.zip or example_input.zip")
+    args = parser.parse_args()
+    with zipfile.ZipFile(args.archive) as archive:
+        patients = read_table(archive, "Karimi/Fig7_Patient_burdens.csv")
+        flags = read_table(archive, "Survival_sensitivity/Survival_time_flags.csv")
+    writer = csv.writer(sys.stdout)
+    writer.writerow(["sample", "n", "location", f"SD_in_{len(patients)}", "hr_per_SD",
+                     "lower95", "upper95", "p", "Wald_p_equal_absolute_change"])
+    writer.writerows(estimates(patients, flags))
+
+
+if __name__ == "__main__":
+    main()

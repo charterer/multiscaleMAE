@@ -23,3 +23,15 @@ slurm-*.out
 *.pth
 *.pt
 *.dat
+
+# Patient records, per-cell measurements and restricted image stores
+external_validation/source_data/*.csv
+!external_validation/source_data/expected_local_proximity_64um.csv
+!external_validation/source_data/expected_local_proximity_scan.csv
+external_validation/source_data/*.xlsx
+*.zarr/
+*.parquet
+*.zip
+clinical.csv
+patient_features.csv
+accepted_nucleus_measurements.csv

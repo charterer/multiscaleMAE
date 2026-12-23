@@ -1,58 +1,51 @@
-# Audited code for manuscript revision 3-6
+# Model and data notes
 
-This release combines the panel-specific UVA proximity analysis in commit
-`941fcd3cb2896dbd959af3c901789e411dd95355` with the core-code audit corrections
-in `04eed1dea51c34f8a6748517ad1deb81304082ec`. The final documentation records
-the completed fresh-SCME result. A small reproduction script also reads the
-revision's Source Data to check the McGill B-cell location models.
+## McGill images
 
-## Corrections
+The original training and analysis stores used different normalization
+arrays. Some additional marker images also differed. Applying the saved
+training statistics to all analyzed LTMEs retained 453 of the 490 original
+L2 tiles. The hazard ratio for CD20-high B cells in L2 remained close to
+0.50. Overall cluster assignments were more sensitive to normalization,
+especially in brain metastases. These comparisons used the original encoder
+and cluster centers. The Source Data include results for both the change
+in normalization and the change in input images.
 
-- Correct CD8 channel aliases in the optional 21-to-24-channel converter,
-  MATLAB cell-center indexing, LTME mask dimensions and TIFF output names.
-- Require explicit marker order and training normalization, record these
-  with checkpoints, and reject stale converted images or embedding outputs.
-- Fix gradient accumulation, including a final partial group, and embedding
-  export with a short final batch.
-- Save clustering outputs to their requested paths with centers and input
-  hashes, without silently overwriting another run.
-- Restore the archived training crop recipe and provide compatible pinned
-  dependencies for the historical model implementation.
+The original SCME conversion read one-based MATLAB boundary indices without
+subtracting one. Correcting the offset changed the CD20 group for 18 of
+1,491 glioblastoma B cells. No B cell changed L2 membership. The converter
+now uses one-based indices by default. Set `--boundary-index-base 0` only
+to reproduce the earlier indexing.
 
-These fixes do not replace the manuscript's saved models, original cluster
-labels or main survival estimates. The archived training used accumulation
-of one, so its results were unaffected by the accumulation defect. The
-optional channel converter is separate from the archived 37-channel McGill
-image pipeline. Input-normalization and cell-center sensitivities are
-reported in the manuscript and Source Data.
+The optional converter for 21-channel inputs recognizes the CD8 alias.
+The McGill analysis used a different, 37-channel image pipeline.
 
-## Verification
+## Training and inference
 
-The November 30 audit of this unchanged core-code commit passed 22 regression
-tests, both SCME/LTME dataset smoke checks, dependency validation and three
-command-help checks in a clean Python 3.10 environment. Tests exercised the
-actual MAE encoder, decoder and gradients. A checkpoint replay reproduced
-eight archived McGill LTME feature vectors with a maximum absolute difference
-of 0.00000477.
+The generic trainer retains the original random crop, rotation and channel
+gain settings. The UVA trainer uses fixed physical windows, flips, quarter
+turns and the [recorded panel settings](reproduction/uva). The two procedures
+sample different areas of tissue.
 
-The UVA proximity release reproduced all 30 archived model estimates and
-119 leave-one-patient-out fits. Its nine synthetic tests cover local
-expectation, missingness, field isolation, effect units, the correction
-family and comparison with an independent Efron Cox implementation.
+Normalization is stored with the model. The normalization utility also accepts
+archived arrays via `--mean_path` and `--std_path`. For a new analysis, retain
+the channel order, normalization and checkpoint together.
 
-The release check also verifies that the McGill script matches the four
-aggregate rows in `reproduction/expected_mcgill_location.csv`, using
-`Source Data 3-6.zip` supplied separately with the manuscript.
+The training loop handles an incomplete gradient accumulation group at the
+end of an epoch. The original runs used one batch per update. Embedding
+extraction includes the final partial batch. Clustering saves the fitted
+centers and hashes of the input files. Cluster numbers can change after
+refitting. L2 refers to the original McGill solution.
 
-## Scope
+## Scope of the analysis scripts
 
-The core commands support image conversion, tiling, training, embedding
-extraction and clustering. The UVA reproduction starts from accepted nucleus
-measurements or patient features. It does not perform the original spectral
-unmixing, image review or candidate adjudication. Historical analysis
-notebooks are retained as history, not described as a complete executable
-reproduction of every revised figure or sensitivity analysis.
+The [notebooks](src/analysis) document the exploratory McGill analyses.
+The [McGill script](reproduction/reproduce_mcgill_location.py) fits the
+location models from the tables provided with the paper. The
+[UVA scripts](external_validation/README.md) begin with accepted measurements
+or patient features. Image review, staining correction and candidate
+identification are described in the Supplementary Methods.
 
-This update adds code, documentation, tests and aggregate estimates. It does
-not redistribute UVA images, clinical records, individual cell measurements,
-model checkpoints, private working history or correspondence.
+The earlier 16 µm analysis combined panels and used different cell definitions
+and clinical covariates. The paper reports separate models for the two panels
+and evaluates proximity relative to the local tissue.

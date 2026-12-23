@@ -1,0 +1,32 @@
+{
+  "channels": [
+    "DAPI",
+    "CD20",
+    "CD8",
+    "CD4",
+    "IFNy",
+    "IgG",
+    "Ki67"
+  ],
+  "mean": [
+    0.11567540699890837,
+    0.05183823410293355,
+    0.018877557569710657,
+    0.07816001476169473,
+    0.06965197832179233,
+    0.0734723773152937,
+    0.04304935158002128
+  ],
+  "std": [
+    0.14649285371247134,
+    0.07018721800856349,
+    0.05415707169966262,
+    0.1361789712227159,
+    0.10080743231436662,
+    0.11542446822251233,
+    0.11158178699452777
+  ],
+  "training_tiles": 70730,
+  "method": "Population mean/SD from retained original training selection only, uint8/255 at64pixels; original patient caps and train/validation assignments preserved.",
+  "outcomes_loaded": false
+}

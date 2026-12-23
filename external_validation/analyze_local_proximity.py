@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the revision's separate-panel, locally adjusted UVA survival models."""
+"""Fit the panel-specific UVA survival models in Fig. 8d."""
 import argparse
 import hashlib
 import importlib.metadata

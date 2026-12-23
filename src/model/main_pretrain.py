@@ -9,6 +9,7 @@ MAE: https://github.com/facebookresearch/mae
 --------------------------------------------------------
 """
 
+import random
 import traceback
 import argparse
 import datetime
@@ -31,6 +32,7 @@ import model.util.misc as misc
 from model.util.misc import NativeScalerWithGradNormCount as NativeScaler
 
 from model import models_mae
+from model.data.augmentation import HISTORICAL_JITTER, make_transform, validate_sigma
 from model.engine_pretrain import train_one_epoch
 
 
@@ -101,16 +103,16 @@ def get_args_parser():
     parser.add_argument('--dist_url', default='env://',
                         help='url used to set up distributed training')
     
-    parser.add_argument('--augmentation', choices=['historical', 'fixed_window'], default='historical',
-                        help='Historical random crop recipe, or an explicitly different fixed-window experiment')
+    parser.add_argument('--channel_jitter_sigma', type=validate_sigma, default=HISTORICAL_JITTER,
+                        help='SD of the log gain per channel for training. Zero disables jitter.')
+    parser.add_argument('--augmentation', choices=['historical', 'fixed_window', 'fixed_scale'], default='historical',
+                        help='Historical crops, fixed_window experiment, or fixed_scale UVA transform order')
 
     # Pipeline selection argument
     parser.add_argument('--pipeline', type=str, default='SCME', choices=['SCME', 'LTME'],
                         help='Pipeline to use: SCME or LTME')
     return parser
 
-
-from model.data.augmentation import make_transform
 
 def main(args):
     misc.init_distributed_mode(args)
@@ -122,36 +124,37 @@ def main(args):
     seed = args.seed + misc.get_rank()
     torch.manual_seed(seed)
     np.random.seed(seed)
+    random.seed(seed)
     cudnn.benchmark = True
 
     try:
-        transform_codex = make_transform(args.pipeline, args.input_size, args.augmentation)
-
-        # Conditionally import dataset classes based on the chosen pipeline
-        if args.pipeline.upper() == 'SCME':
-            from model.data.imc_dataset_scme import CANVASDataset, SlidesDataset
+        transform = make_transform(args.pipeline, args.input_size, args.augmentation,
+                                   args.channel_jitter_sigma)
+        uva = getattr(args, 'uva_panel', None)
+        if uva:
+            from model.data.uva import TrainingTiles
+            dataset_train = TrainingTiles(args.data_path, args.uva_config,
+                                          args.normalization_path, args.pipeline, transform)
         else:
-            from model.data.imc_dataset_ltme import CANVASDataset, SlidesDataset
-
-        dataset_train = SlidesDataset(
-            args.data_path,
-            tile_size=args.tile_size,
-            transform=transform_codex,
-            dataset_class=CANVASDataset,
-            channel_names_path=args.channel_names_path,
-            channel_map_path=args.channel_map_path,
-            normalization_path=args.normalization_path,
-        )
-
+            if args.pipeline == 'SCME':
+                from model.data.imc_dataset_scme import CANVASDataset, SlidesDataset
+            else:
+                from model.data.imc_dataset_ltme import CANVASDataset, SlidesDataset
+            dataset_train = SlidesDataset(
+                args.data_path, tile_size=args.tile_size, transform=transform,
+                dataset_class=CANVASDataset, channel_names_path=args.channel_names_path,
+                channel_map_path=args.channel_map_path, normalization_path=args.normalization_path,
+            )
+            sample_tile, _ = dataset_train[0]
+            print(f"Sample tile size: {sample_tile.shape}")
         args.normalization = dataset_train.normalization_record
-        sample_tile, _ = dataset_train[0]
-        print(f"Sample tile size: {sample_tile.shape}")
 
         if args.distributed:
             num_tasks = misc.get_world_size()
             global_rank = misc.get_rank()
             sampler_train = torch.utils.data.DistributedSampler(
-                dataset_train, num_replicas=num_tasks, rank=global_rank, shuffle=True
+                dataset_train, num_replicas=num_tasks, rank=global_rank, shuffle=True,
+                seed=args.seed if uva else 0
             )
             print("Sampler_train = %s" % str(sampler_train))
         else:
@@ -184,7 +187,7 @@ def main(args):
 
         if args.distributed:
             model = torch.nn.parallel.DistributedDataParallel(
-                model, device_ids=[args.gpu], find_unused_parameters=True)
+                model, device_ids=[args.gpu], find_unused_parameters=not bool(uva))
             model_without_ddp = model.module
 
         param_groups = optim_factory.add_weight_decay(model_without_ddp, args.weight_decay)

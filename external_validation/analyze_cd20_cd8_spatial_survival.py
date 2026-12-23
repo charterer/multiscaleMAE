@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Historical August 2026 cross-panel model, NOT the current manuscript model.
+"""Fit the earlier 16 µm cross-panel model.
 
-Use analyze_local_proximity.py for the November 2026 revision.
+For the separate panel models shown in Fig. 8, use analyze_local_proximity.py.
 """
 
 from __future__ import annotations

@@ -1,35 +1,52 @@
-# Multi-scale masked-autoencoder analysis of multiplexed images
+# Multi-scale analysis of the brain tumor microenvironment
 
-This repository contains the code used for the manuscript **“A multi-scale
-self-supervised AI model to characterize the heterogeneity of the brain tumor
-microenvironment.”** It learns representations directly from multiplexed image
-tiles at two physical scales:
+Code for *A multi-scale self-supervised AI model to characterize the heterogeneity of the brain tumor microenvironment*.
 
-- **LTME:** 64 × 64 µm local tumor-microenvironment tiles.
-- **SCME:** 16 × 16 µm tiles centered on cells. Cell detections position the
-  tiles, and provided cell labels can be used to balance the training sample;
-  cell boundaries and labels are not supplied to the model itself.
+The two masked autoencoders learn from multiplexed images at different scales.
+A local tumor microenvironment (LTME) covers 64 × 64 µm. A cell-centered
+microenvironment (SCME) covers 16 × 16 µm around a detected cell. The smaller
+window can include staining from nearby cells. Neither model receives cell
+boundaries or cell labels as input.
 
-The model is a ViT-Large masked autoencoder. Both tile types are resized to
-224 × 224 model pixels, 75% of patches are masked during training, and separate
-models are trained for the two scales.
+## Reproducing the survival analyses
 
-## Repository layout
+| Analysis | Inputs | Instructions |
+| --- | --- | --- |
+| McGill, Fig. 7 | Two tables in the paper's Source Data | [Location models](#mcgill-location-models) |
+| UVA, Fig. 8b,d and Supplementary Fig. 14 | Accepted measurements or patient features, plus clinical records for the survival models | [Proximity analysis](external_validation/README.md) |
+| UVA, training on corrected images | Prepared training tiles from each panel and scale | [Panel settings](#uva-training) |
 
-```text
-src/preprocessing/       image conversion and LTME/SCME tile generation
-src/model/               masked-autoencoder training and reconstruction
-src/inference/           embedding extraction and clustering
-src/analysis/            discovery-cohort analysis notebooks
-external_validation/     independent-cohort signature transfer and survival tests
+### McGill location models
+
+With Python 3 and NumPy, run the following from the repository root.
+Use the path to the compressed archive supplied with the manuscript.
+
+```bash
+python reproduction/reproduce_mcgill_location.py '/path/to/Source Data.zip' > estimates.csv
 ```
 
-## Installation
+The four rows give the hazard ratios for CD20-high B cells inside L2 and
+elsewhere in mapped tissue, first in 83 patients and then in 76 after excluding
+estimated survival times. Compare them with
+[expected_mcgill_location.csv](reproduction/expected_mcgill_location.csv).
+The model includes both locations and the fraction in unmapped tissue.
+The hazard ratios use the standard deviation for each location. The Wald
+test compares the same absolute increase at the two locations.
 
-A Linux/CUDA core environment is recorded in `environment.yml`. The same core packages can be installed in a Python3.10 virtual environment
-with `pip install -r requirements-core.txt`. The older
-specification is archived in `environments/legacy_environment.yml`; it had
-incompatible NumPy/Python pins and should not be used for a new installation:
+### UVA proximity to CD8-positive cells
+
+For each patient we measured how often B cell candidates had a distinct
+CD8-positive neighbor within 64 µm and subtracted the proportion expected
+from nearby nuclei. This calculation uses cell positions and staining directly.
+The two panels include many of the same patients. The [analysis guide](external_validation/README.md)
+covers both panels, the distance analysis and the data needed to fit the models.
+Synthetic tests can run without patient data.
+
+## Image models
+
+Both models use ViT-Large, a 224 × 224 pixel input and a masking ratio of
+0.75. Training and embedding extraction require an NVIDIA GPU. The software
+environment targets Linux, Python 3.10, PyTorch 1.13 and CUDA 11.7.
 
 ```bash
 conda env create -f environment.yml
@@ -37,171 +54,100 @@ conda activate multiscalemae
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 ```
 
-The original analyses were run with Python 3.10, PyTorch 1.13, CUDA 11.7, and
-NVIDIA GPUs. Preprocessing and the supplied statistical reproduction can run on
-CPU; pretraining and embedding extraction require a CUDA GPU.
+A Python 3.10 virtual environment with `pip install -r requirements-core.txt`
+is another option. The separate survival analysis environment is described
+in [external_validation](external_validation/README.md).
 
-## Input organization
+### UVA training
 
-Preprocessed data are stored as one directory per image:
+Each [training configuration](reproduction/uva) records the marker order,
+normalization, random seed, learning rate and schedule. The two panels were
+trained separately at both scales. The random gain for each channel is
+`exp(Z)`, where Z is a normal draw with mean zero and the SD below. The gain
+is constant across a tile for that channel. It is applied during training
+after spatial augmentation and before normalization.
 
-```text
-DATA_ROOT/
-├── channels.csv
-├── common_channels.txt
-├── image_001/
-│   ├── data.zarr/
-│   └── tiles/positions_64.csv
-└── image_002/
-    ├── data.zarr/
-    └── tiles/positions_64.csv
-```
+| Panel | Log gain SD | Warm-up epochs | SCME epochs | LTME epochs |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.2 | 40 | 600 | 550 |
+| 2 | 0.1 | 20 | 600 | 300 |
 
-`channels.csv` must contain `marker` and zero-based integer `channel` columns.
-`common_channels.txt` contains one marker name per line in the order supplied to
-the model. Both paths can also be passed explicitly to the training and
-inference commands.
-
-## Core workflow
-
-Example launch scripts are portable templates: all input and output paths are
-supplied through environment variables or command-line arguments, and no
-institution-specific paths are embedded in the code.
-
-1. Convert multiplex TIFF images to Zarr and generate tiles with
-   `src/preprocessing/run_preprocessing.sh`.
-2. Supply ordered normalization statistics from the training images, then train
-   with `src/model/pretrain.sh`. Use 128-µm LTME or 20-µm SCME training tiles
-   for the historical random-crop recipe. Inference uses full 64-µm or 16-µm tiles.
-3. Extract embeddings and cluster them with
-   `src/inference/canvas_base_run.sh`.
-4. The notebooks in `src/analysis/` are historical exploratory analyses. They
-   contain older tests and figures and are not an end-to-end reproduction of
-   every result in the revised manuscript.
-
-For example:
+Use the original corrected training split. The input is a Zarr group with a
+`tiles` array of uint8 values in the order tile, channel, row, column. Each
+tile has seven channels and is 16 × 16 pixels for SCME or 64 × 64 for LTME.
+The group attributes are `complete=true` and the ordered list `channels`.
+The loader checks the channel order, shape, training count and normalization
+file against the selected run. It reads the training split only.
 
 ```bash
-PIPELINE=LTME \
-DATA_PATH=/path/to/training_tiles \
-NORMALIZATION_PATH=/path/to/training_normalization.json \
-OUTPUT_DIR=/path/to/checkpoints \
-EPOCHS=550 \
-NPROC_PER_NODE=4 \
+UVA_PANEL=panel1 PIPELINE=SCME NPROC_PER_NODE=4 \
+DATA_PATH=/path/to/panel1/scme/training.zarr \
+OUTPUT_DIR=/path/to/panel1/scme/checkpoints \
 bash src/model/pretrain.sh
-
-PIPELINE=LTME \
-MODEL_PATH=/path/to/checkpoints/checkpoint-549.pth \
-DATA_PATH=/path/to/inference_tiles \
-NORMALIZATION_PATH=/path/to/training_normalization.json \
-SAVE_PATH=/path/to/embeddings \
-bash src/inference/canvas_base_run.sh
 ```
 
-## Independent-cohort follow-up
+Choose `panel1` or `panel2` and `SCME` or `LTME`. Each run needs its own
+input and output directory. The effective batch size is 128, divided equally
+among the training processes. The panel settings take precedence over generic
+training defaults. Training starts with random weights and uses the final epoch.
+The input tiles, field selection and staining corrections are upstream of this
+command. The clustering and survival analyses are separate steps.
 
-The November 2026 revision uses a **separate analysis for each UVA panel**.
-For each patient, the proximity score is the percentage of B-cell candidates
-with a distinct CD8-positive neighbor minus the percentage expected from
-eligible nuclei in the same local tissue. The principal radius is 64 µm.
-Models adjust for age, performance status, resection, MGMT and overall CD8
-abundance. The two stained panels contain overlapping patients.
+### Training on other images
 
-See [`external_validation/README.md`](external_validation/README.md) for
-measurement, survival, diagnostic and full 30-comparison correction commands.
-The current calculation is independent of MAE encoder weights. The final
-manuscript reports B-cell SCME models trained from scratch on cleaned tissue:
-none of the 20 panel-1/panel-2 clusters had a nominal survival association
-(all primary p values at least 0.11). Those completed training and survival
-runs are separate from the proximity commands in this repository. The earlier
-frozen-encoder results are historical results, not the final SCME result.
+The scripts in [src/preprocessing](src/preprocessing) convert multiplex TIFF
+images to Zarr and generate tile positions. Set `INPUT_TIFF_DIR`, `OUTPUT_DIR`
+and `PIPELINE` for `src/preprocessing/run_preprocessing.sh`. SCME also
+requires `CELL_ANNOTATION_DIR`. For the original McGill crop procedure set
+`TILE_SIZE=128` for LTME training or `TILE_SIZE=20` for SCME training.
+Use 64 or 16, respectively, for inference on images sampled at 1 µm per pixel.
 
-The older 16-µm cross-panel model remains available for historical
-reproducibility. Its table, script and expected result **do not reproduce the
-current manuscript** and are explicitly labeled in the external-validation
-README. No old model output has been relabeled as a new result.
-
-## Data availability
-
-The McGill imaging and survival data are available at
-[Zenodo](https://doi.org/10.5281/zenodo.7884599). The UVA images and clinical
-records were provided under a data-use agreement and are not redistributed by
-this update. Current-model code accepts documented tabular inputs, which must
-be obtained under the applicable access arrangements. Only aggregate expected
-model estimates and synthetic tests have been added publicly. Existing legacy
-source tables are retained as historical artifacts.
-
-## Reproducibility notes
-
-- The reported UVA comparison is exploratory; overlapping panels are not two
-  independent patient cohorts.
-- Cell calls, accepted fields and artifact masks are fixed upstream inputs.
-  These scripts neither infer new cell identities nor choose them using survival.
-- Models use continuous proximity scores, with HRs per 10 percentage points;
-  no patient high/low cutoff is used for the current proximity analysis.
-- The complete documented radius family contains 30 panel/distance models.
-  The code refuses to label a smaller scan as the full correction.
-- Failed fits raise errors rather than silently dropping tests.
-
-## License
-
-See `LICENSE`.
-
-## Audited revision release
-
-See [RELEASE.md](RELEASE.md) for the code-audit scope, validation and revision
-provenance. The main McGill B-cell location models and the check excluding
-estimated survival times can also be reproduced from the manuscript's
-`Source Data 3-6.zip`:
-
-```bash
-python reproduction/reproduce_mcgill_location.py '/path/to/Source Data 3-6.zip'
-```
-
-This command reads the supplied archive and writes the four model estimates
-to standard output. It requires NumPy. The expected aggregate estimates are in
-`reproduction/expected_mcgill_location.csv`.
-
-### Audit corrections and historical compatibility
-
-The audited core requires explicit marker order and normalization. It refuses
-silent reuse of existing converted images or embeddings. For a new run, create
-normalization before training and pass the same JSON to training and inference:
+Each image directory contains `data.zarr` and a `tiles` directory. At the
+data root, provide `channels.csv` with columns `marker` and zero-based
+`channel`, and `common_channels.txt` with one marker per line in model order.
+The example below estimates normalization from training images. Use the
+same channels and training statistics for inference.
 
 ```bash
 python -m model.data.normalization --pipeline LTME --tile_size 128 \
   --data_path /path/to/training_tiles \
-  --channel_names_path /path/to/channels.txt \
-  --channel_map_path /path/to/channels.csv \
+  --channel_names_path /path/to/training_tiles/common_channels.txt \
+  --channel_map_path /path/to/training_tiles/channels.csv \
   --output /path/to/training_normalization.json
+
+PIPELINE=LTME DATA_PATH=/path/to/training_tiles \
+NORMALIZATION_PATH=/path/to/training_normalization.json \
+OUTPUT_DIR=/path/to/checkpoints EPOCHS=1601 NPROC_PER_NODE=8 \
+bash src/model/pretrain.sh
+
+PIPELINE=LTME MODEL_PATH=/path/to/checkpoints/checkpoint-1600.pth \
+DATA_PATH=/path/to/inference_tiles \
+NORMALIZATION_PATH=/path/to/training_normalization.json \
+SAVE_PATH=/path/to/embeddings bash src/inference/canvas_base_run.sh
 ```
 
-Archived `mean.npy` and `std.npy` can be imported with `--mean_path` and
-`--std_path`. Supplying archived parameters reproduces their stated processing;
-it does not prove that historical training and inference used identical inputs.
-The historical McGill training and analysis stores used different saved
-normalization arrays, and some additional-marker images also differed.
-Replaying all analyzed LTMEs with training statistics retained 453 of 490
-original L2 tiles. The main GBM B-cell survival estimate remained approximately
-HR 0.50, but cluster assignments overall were sensitive to this change,
-particularly in brain metastases. These checks kept the original model and
-centroids fixed; they are not independent validation or a new clustering result.
-New core runs do not replace the saved manuscript models, labels or results.
+The McGill LTME schedule ran for 1,601 epochs with an effective batch size of
+256. The analysis used checkpoint 1600. The SCME schedule specified 1,001
+epochs and the analysis used checkpoint 600. Both used 40 warm-up epochs.
 
-MATLAB boundary indices are one-based. New SCME conversion subtracts one before
-mapping them to image coordinates. `--boundary-index-base 0` exists only to
-replay the historical missing-subtraction behavior. Existing positions are
-preserved. The optional 21-to-24-channel consolidator now recognizes the CD8
-alias, but is not the 37-channel McGill processing pipeline.
+For generic training, `CHANNEL_JITTER_SIGMA` defaults to 0.3, the default
+in the original public trainer. Set it to zero to disable the random intensity changes.
+See [model and data notes](RELEASE.md) for the original input differences,
+sensitivity analyses and interpretation of new cluster labels.
 
-The default training augmentation restores the archived random-rotation and
-random-crop recipe. `--augmentation fixed_window` is a different experiment.
-Generic cluster IDs need not match archived manuscript labels. Run
-`python -m pytest tests_core_audit.py tests_model_audit.py` for regression checks, and
-`python tests/smoke_test.py` for the dataset smoke check. The historical PyTorch
-1.13/timm 0.3.2 combination is required for model checks. A compatibility bridge
-restores a removed collections alias without changing model operations or
-checkpoint keys. The pinned environment passes dependency checks, 22 regression
-tests, both dataset smoke checks and the training/inference help commands.
-Model tests exercise the real encoder and decoder. A separate statistical
-environment is documented in `external_validation/`.
+## Data and tests
+
+McGill images and clinical data are available on
+[Zenodo](https://doi.org/10.5281/zenodo.7884599). The manuscript describes
+how to request the additional marker channels. Access to the UVA images,
+cell measurements and clinical records is governed by the UVA–NYU data
+agreement. Contact the original investigators about access.
+
+Run the following in the image environment after setting `PYTHONPATH` as above.
+
+```bash
+python -m pytest tests_core_audit.py tests_model_audit.py tests/test_training_settings.py
+python tests/smoke_test.py
+```
+
+See [LICENSE](LICENSE) for the software license.

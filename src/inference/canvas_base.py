@@ -129,7 +129,7 @@ class Canvas:
     def load_dataset(self, batch_size=64, num_workers=40):
         from torchvision import transforms
         input_size = 224
-        transform_codex = transforms.Compose([
+        image_transform = transforms.Compose([
             transforms.ToTensor(),
             transforms.Resize((input_size, input_size), interpolation=2),
         ])
@@ -141,7 +141,7 @@ class Canvas:
         dataset = SlidesDataset(
             self.data_path,
             tile_size=self.tile_size,
-            transform=transform_codex,
+            transform=image_transform,
             dataset_class=CANVASDatasetWithLocation,
             channel_names_path=self.channel_names_path,
             channel_map_path=self.channel_map_path,
